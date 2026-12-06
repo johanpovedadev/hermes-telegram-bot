@@ -113,3 +113,17 @@ def test_un_tropiezo_de_red_no_es_caida_ni_inventa_recuperaciones():
 
 def test_servicios_coinciden_con_lion_ctl():
     assert {"heladeria", "bri", "evolution", "escucha-313", "leo"} <= set(SERVICIOS)
+
+
+def test_tareas_con_horario_no_son_caidas():
+    con_cron = estado(pm2=[
+        {"nombre": "bot-finance-telegram", "estado": "online"},
+        {"nombre": "agentvents-ventas", "estado": "stopped", "horario": "10 8 * * 1", "salida": 0},
+    ])
+    ssh = SSHFalso(con_cron)
+    v = VigiaServidor(srv(ssh))
+    assert v.revisar() == []  # stopped entre corridas: normal
+    assert "⏰ AgentVents ventas (programada 10 8 * * 1)" in formatear_estado(con_cron)
+    ssh.respuesta = estado(pm2=[{"nombre": "agentvents-redes-mensajes", "estado": "stopped", "horario": "43 */2 * * *", "salida": 1}])
+    m = v.revisar()
+    assert len(m) == 1 and "falló en su última corrida" in m[0]

@@ -134,6 +134,8 @@ class Servidor:
 
 
 def _amigable(nombre: str) -> str:
+    if nombre.startswith("agentvents-"):
+        return "AgentVents " + nombre[len("agentvents-"):].replace("-", " ")
     for clave, texto in NOMBRES.items():
         if clave in nombre:
             return texto
@@ -151,6 +153,10 @@ def formatear_estado(d: Dict) -> str:
         rein = f" · {c['reinicios']} reinicios" if c.get("reinicios") else ""
         lineas.append(f"{icono} {_amigable(c.get('nombre', '?'))}{extra}{rein}")
     for p in d.get("pm2", []):
+        if p.get("horario"):
+            icono = "⏰" if p.get("salida") in (0, None) else "⚠️"
+            lineas.append(f"{icono} {_amigable(p.get('nombre', '?'))} (programada {p['horario']})")
+            continue
         icono = "🟢" if p.get("estado") == "online" else "🔴"
         lineas.append(f"{icono} {_amigable(p.get('nombre', '?'))} (PM2)")
     if d.get("whatsapp"):
@@ -200,6 +206,12 @@ class VigiaServidor:
                     actuales[f"bucle:{n}"] = (f"🔁 {a} se reinició {ahora - antes} veces desde la última revisión.", "")
             for p in d.get("pm2", []):
                 a = _amigable(p.get("nombre", "?"))
+                if p.get("horario"):
+                    # Tarea con horario (AgentVents): "stopped" entre corridas es normal; solo importa si la última falló.
+                    if p.get("salida") not in (0, None):
+                        actuales[f"falla:{p.get('nombre')}"] = (f"⚠️ {a} falló en su última corrida (código {p.get('salida')}). Mira /logs.",
+                                                                f"✅ {a} volvió a correr bien.")
+                    continue
                 if p.get("estado") != "online":
                     actuales[f"caido:{p.get('nombre')}"] = (f"🔴 {a} está {p.get('estado')} (PM2 del servidor).",
                                                             f"✅ {a} volvió a funcionar.")
