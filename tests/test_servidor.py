@@ -50,7 +50,7 @@ def test_solo_ordenes_de_la_lista():
 
 
 def test_sin_configurar_no_intenta():
-    s = Servidor(run=SSHFalso(), host=None, llave=None)
+    s = Servidor(run=SSHFalso(), host="", llave="")  # "" = sin configurar (None = buscar la config real del PC)
     assert not s.configurado
     assert s.estado()["ok"] is False
 
