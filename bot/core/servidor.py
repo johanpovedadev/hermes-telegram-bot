@@ -91,8 +91,8 @@ class Servidor:
     def _ctl(self, args: List[str], timeout: float = 60) -> Tuple[bool, str]:
         if not self.configurado:
             return False, "Falta configurar el servidor (HERMES_ORACLE_HOST / llave de Oracle)."
-        for a in args:  # nada raro viaja al servidor: solo letras, números, guiones
-            if not all(c.isalnum() or c in "-_" for c in a):
+        for a in args:  # nada raro viaja al servidor: letras, números, guiones, punto y coma (sin "..")
+            if not a or ".." in a or not all(c.isalnum() or c in "-_.," for c in a):
                 return False, "Orden con caracteres no permitidos."
         cmd = ["ssh", "-i", self.llave, "-o", "BatchMode=yes", "-o", "ConnectTimeout=20",
                "-o", "StrictHostKeyChecking=accept-new", self.host, " ".join([CTL, *args])]
@@ -133,6 +133,18 @@ class Servidor:
 
     def actualizar(self) -> Tuple[bool, str]:
         return self._ctl(["actualizar"], 300)
+
+    def publicaciones(self) -> Dict:
+        return self._json(["publicaciones", "lista"], 60)
+
+    def publicar(self, archivo: str, redes: Optional[str] = None) -> Dict:
+        return self._json(["publicaciones", "publicar", archivo] + ([redes] if redes else []), 600)
+
+    def descartar(self, archivo: str) -> Dict:
+        return self._json(["publicaciones", "descartar", archivo], 60)
+
+    def competencia(self) -> Dict:
+        return self._json(["competencia"], 330)
 
     def vincular(self, instancia: str, numero: Optional[str] = None) -> Dict:
         args = ["vincular", instancia, "codigo", numero] if numero else ["vincular", instancia, "qr"]
@@ -251,6 +263,12 @@ def formatear_parte(estado: Dict, resumen: Dict) -> str:
         frenos = resumen.get("frenos_bot_contra_bot", 0)
         lineas.append(f"🛑 Freno bot contra bot: {frenos} chat(s) silenciados" if frenos else "🛑 Freno bot contra bot: sin incidentes")
         lineas.append(f"📸 Estados publicados: {resumen.get('estados_publicados', 0)}")
+        ia = resumen.get("ia") or []
+        if ia:
+            ayer = sum(float(x.get("ayer_usd") or 0) for x in ia)
+            mes = sum(float(x.get("mes_usd") or 0) for x in ia)
+            detalle = " · ".join(f"{x['negocio']} US${float(x.get('ayer_usd') or 0):.2f}" for x in ia if x.get("ayer_usd"))
+            lineas.append(f"💵 IA ayer: US${ayer:.2f}" + (f" ({detalle})" if detalle else "") + f" · en el mes: US${mes:.2f}")
     else:
         lineas.append(f"⚠️ No pude armar el resumen de chats: {resumen.get('error', '?')}")
     if estado.get("ok"):

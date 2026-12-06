@@ -195,3 +195,26 @@ def test_pm2_stopped_sin_horario_no_es_alarma():
     ssh.respuesta = estado(pm2=[{"nombre": "bot-finance-telegram", "estado": "errored"}])
     m = v.revisar()
     assert len(m) == 1 and "Leo Financiero se cayó" in m[0]
+
+
+def test_parte_trae_costo_de_ia():
+    r = dict(RESUMEN, ia=[{"negocio": "heladeria", "ayer_usd": 0.21, "ayer_llamadas": 120, "mes_usd": 1.5},
+                          {"negocio": "pilates_clientas", "ayer_usd": 0.05, "ayer_llamadas": 30, "mes_usd": 0.4}])
+    t = formatear_parte(estado(), r)
+    assert "💵 IA ayer: US$0.26 (heladeria US$0.21 · pilates_clientas US$0.05) · en el mes: US$1.90" in t
+
+
+def test_bandeja_y_competencia_por_lion_ctl():
+    ssh = SSHFalso({"ok": True, "pendientes": []})
+    s = srv(ssh)
+    s.publicaciones()
+    assert ssh.llamadas[-1][-1].endswith("lion-ctl.sh publicaciones lista")
+    s.publicar("01_caso_bri.jpg", "instagram,linkedin")
+    assert ssh.llamadas[-1][-1].endswith("publicaciones publicar 01_caso_bri.jpg instagram,linkedin")
+    s.descartar("02.mp4")
+    assert ssh.llamadas[-1][-1].endswith("publicaciones descartar 02.mp4")
+    s.competencia()
+    assert ssh.llamadas[-1][-1].endswith("lion-ctl.sh competencia")
+    n = len(ssh.llamadas)
+    assert s.publicar("../../.env")["ok"] is False and s.publicar("a;rm")["ok"] is False
+    assert len(ssh.llamadas) == n  # lo raro ni sale hacia el servidor

@@ -135,6 +135,53 @@ async def cb_desplegar(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await q.edit_message_text((("✅ " if ok else "❌ ") + "Actualizador:\n" + texto)[-3900:])
 
 
+async def cmd_publicar(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Bandeja de publicaciones de AgentVents: cada pieza con su texto y botones. Nada se publica sin ✅."""
+    d = await asyncio.to_thread(get_servidor().publicaciones)
+    if not d.get("ok"):
+        await update.message.reply_text(f"❌ No pude leer la bandeja: {d.get('error', '?')}")
+        return
+    pend = d.get("pendientes") or []
+    if not pend:
+        await update.message.reply_text("📭 La bandeja está vacía. Deja la foto o el video con su .txt en data/publicar/pendientes de AgentVents.")
+        return
+    for p in pend[:10]:
+        archivo = p.get("archivo") or p.get("file") or "?"
+        redes = ",".join(p.get("redes") or []) or "instagram,facebook,linkedin"
+        texto = (p.get("texto") or p.get("caption") or "(sin texto)")[:900]
+        botones = InlineKeyboardMarkup([[InlineKeyboardButton("✅ Publicar", callback_data=f"pub_si:{archivo}"[:64]),
+                                         InlineKeyboardButton("❌ Descartar", callback_data=f"pub_no:{archivo}"[:64])]])
+        await update.message.reply_text(f"📝 {archivo}\nRedes: {redes}\n\n{texto}", reply_markup=botones)
+
+
+async def cb_publicar(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    q = update.callback_query
+    accion, archivo = q.data.split(":", 1)
+    srv = get_servidor()
+    if accion == "pub_no":
+        r = await asyncio.to_thread(srv.descartar, archivo)
+        await q.answer("Descartado")
+        await q.edit_message_text(f"🗑️ {archivo} descartado." if r.get("ok") else f"❌ No pude descartar: {r.get('error')}")
+        return
+    await q.answer("Publicando…")
+    await q.edit_message_text(f"🚀 Publicando {archivo}…")
+    r = await asyncio.to_thread(srv.publicar, archivo)
+    if r.get("ok"):
+        redes = ", ".join((r.get("resultados") or {}).keys())
+        await q.edit_message_text(f"✅ {archivo} publicado" + (f" en {redes}." if redes else "."))
+    else:
+        res = r.get("resultados") or {}
+        detalle = r.get("error") or " · ".join(f"{k} {'✅' if v.get('success') else '❌ ' + str(v.get('error'))}" for k, v in res.items()) or "?"
+        await q.edit_message_text(f"⚠️ {archivo} no se publicó del todo (sigue en la bandeja): {detalle}"[:3900])
+
+
+async def cmd_competencia(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Prueba de competencia en YouTube, a pedido (no queda programada)."""
+    await update.message.reply_text("🔍 Revisando la competencia en YouTube… (1 o 2 minutos)")
+    d = await asyncio.to_thread(get_servidor().competencia)
+    await update.message.reply_text((d.get("texto") or f"❌ {d.get('error', 'sin respuesta')}")[:3900])
+
+
 def get_handlers():
     return [
         CommandHandler("servidor", cmd_servidor),
@@ -142,6 +189,9 @@ def get_handlers():
         CommandHandler("logs", cmd_logs),
         CommandHandler("vincular", cmd_vincular),
         CommandHandler("parte", cmd_parte),
+        CommandHandler("publicar", cmd_publicar),
+        CommandHandler("competencia", cmd_competencia),
+        CallbackQueryHandler(cb_publicar, pattern=r"^pub_(si|no):"),
         CommandHandler("desplegar", cmd_desplegar),
         CallbackQueryHandler(cb_desplegar, pattern=r"^srv_desplegar:"),
         CallbackQueryHandler(cb_reiniciar, pattern=r"^srv_(reiniciar|cancelar):"),
