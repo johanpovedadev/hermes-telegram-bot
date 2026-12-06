@@ -35,6 +35,10 @@ def crear_post_init(allowed):
         if os.environ.get("HERMES_VIGIA_SERVIDOR", "1") != "0" and get_servidor().configurado:
             from bot.core.servidor import VigiaServidor
             app.create_task(bucle_vigia(VigiaServidor(get_servidor()), notify))
+        # Parte diario (dic 2026): un mensaje a las 7:00 con chats del día, frenos, estados y salud del servidor.
+        if os.environ.get("HERMES_PARTE", "1") != "0" and get_servidor().configurado:
+            from bot.core.servidor import bucle_parte
+            app.create_task(bucle_parte(get_servidor(), notify))
 
         # Cola de issues (issue #9): apagada por defecto; trabaja sola, así que se prende a propósito con HERMES_COLA=1.
         if os.environ.get("HERMES_COLA", "0") == "1":
