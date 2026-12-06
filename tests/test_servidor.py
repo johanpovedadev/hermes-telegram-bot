@@ -185,3 +185,13 @@ def test_desplegar_llama_al_actualizador():
     ssh = SSHFalso("✅ Bots actualizados")
     ok, out = srv(ssh).actualizar()
     assert ok and "actualizados" in out and ssh.llamadas[-1][-1].endswith("lion-ctl.sh actualizar")
+
+
+def test_pm2_stopped_sin_horario_no_es_alarma():
+    """Servidor con lion-ctl viejo (sin horario): AgentVents sale "stopped" y NO debe alarmar; "errored" sí."""
+    ssh = SSHFalso(estado(pm2=[{"nombre": f"agentvents-{n}", "estado": "stopped"} for n in ("ventas", "marketing")]))
+    v = VigiaServidor(srv(ssh))
+    assert v.revisar() == []
+    ssh.respuesta = estado(pm2=[{"nombre": "bot-finance-telegram", "estado": "errored"}])
+    m = v.revisar()
+    assert len(m) == 1 and "Leo Financiero se cayó" in m[0]
