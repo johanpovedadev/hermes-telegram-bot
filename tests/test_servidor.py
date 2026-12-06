@@ -1,0 +1,115 @@
+"""Manos de Jarvis en Oracle (dic 2026): lista blanca, formato para el celular y vigía del servidor. Sin SSH real."""
+import json
+
+from bot.core.servidor import SERVICIOS, Servidor, VigiaServidor, formatear_estado
+
+
+def estado(**cambios):
+    d = {
+        "ok": True,
+        "contenedores": [
+            {"nombre": "lion-stack-heladeria-bot-1", "estado": "running", "reinicios": 0, "ram": "200MiB / 1GiB"},
+            {"nombre": "lion-bri-bri-bot-1", "estado": "running", "reinicios": 1},
+            {"nombre": "lion-evolution", "estado": "running", "reinicios": 0},
+        ],
+        "pm2": [{"nombre": "bot-finance-telegram", "estado": "online", "reinicios": 2}],
+        "whatsapp": [{"instancia": "johan313", "estado": "open", "numero": "7115"},
+                     {"instancia": "bri302", "estado": "open", "numero": "5015"}],
+        "ram_pct": 40, "disco_pct": 30,
+    }
+    d.update(cambios)
+    return d
+
+
+class SSHFalso:
+    def __init__(self, respuesta=None, code=0):
+        self.respuesta = respuesta if respuesta is not None else estado()
+        self.code = code
+        self.llamadas = []
+
+    def __call__(self, argv, timeout):
+        self.llamadas.append(argv)
+        out = self.respuesta if isinstance(self.respuesta, str) else json.dumps(self.respuesta)
+        return self.code, out, ""
+
+
+def srv(ssh):
+    return Servidor(run=ssh, host="ubuntu@1.2.3.4", llave="/tmp/llave")
+
+
+def test_solo_ordenes_de_la_lista():
+    ssh = SSHFalso({"ok": True})
+    s = srv(ssh)
+    assert s.reiniciar("rm -rf /")["ok"] is False
+    assert s.logs("cualquiera")[0] is False
+    assert s.vincular("a;b")["ok"] is False  # caracteres raros no viajan al servidor
+    assert ssh.llamadas == []
+    s.reiniciar("bri")
+    assert ssh.llamadas[-1][-1].endswith("lion-ctl.sh reiniciar bri")
+    assert "BatchMode=yes" in ssh.llamadas[-1]
+
+
+def test_sin_configurar_no_intenta():
+    s = Servidor(run=SSHFalso(), host=None, llave=None)
+    assert not s.configurado
+    assert s.estado()["ok"] is False
+
+
+def test_logs_limita_lineas():
+    ssh = SSHFalso("linea 1\nlinea 2")
+    ok, out = srv(ssh).logs("heladeria", 500)
+    assert ok and "linea 2" in out
+    assert ssh.llamadas[-1][-1].endswith("logs heladeria 80")
+
+
+def test_vincular_con_numero_pide_codigo():
+    ssh = SSHFalso({"ok": True, "codigo": "ABCD1234"})
+    r = srv(ssh).vincular("bri302", "3028465015")
+    assert r["codigo"] == "ABCD1234"
+    assert ssh.llamadas[-1][-1].endswith("vincular bri302 codigo 3028465015")
+
+
+def test_formato_corto_y_amigable():
+    t = formatear_estado(estado())
+    assert "Bot Mundo Helados" in t and "Bot Bri Pilates" in t and "Leo Financiero" in t
+    assert "johan313 …7115: conectado" in t and "RAM 40%" in t
+    assert "No pude leer" in formatear_estado({"ok": False, "error": "x"})
+
+
+def test_vigia_avisa_una_vez_y_cuando_se_arregla():
+    ssh = SSHFalso()
+    v = VigiaServidor(srv(ssh))
+    assert v.revisar() == []
+    ssh.respuesta = estado(whatsapp=[{"instancia": "johan313", "estado": "close"}])
+    m = v.revisar()
+    assert len(m) == 1 and "johan313 se DESCONECTÓ" in m[0] and "/vincular johan313" in m[0]
+    assert v.revisar() == []  # no repite
+    ssh.respuesta = estado()
+    m = v.revisar()
+    assert m == ["✅ El WhatsApp johan313 volvió a conectarse."]
+
+
+def test_vigia_contenedor_caido_bucle_y_recursos():
+    ssh = SSHFalso()
+    v = VigiaServidor(srv(ssh), umbral_pct=90, max_reinicios=3)
+    v.revisar()
+    caido = estado(contenedores=[{"nombre": "lion-bri-bri-bot-1", "estado": "exited", "reinicios": 5}], ram_pct=95)
+    ssh.respuesta = caido
+    m = v.revisar()
+    assert any("Bot Bri Pilates está exited" in x for x in m)
+    assert any("se reinició 4 veces" in x for x in m)
+    assert any("RAM del servidor al 95%" in x for x in m)
+
+
+def test_un_tropiezo_de_red_no_es_caida_ni_inventa_recuperaciones():
+    ssh = SSHFalso(estado(whatsapp=[{"instancia": "bri302", "estado": "close"}]))
+    v = VigiaServidor(srv(ssh))
+    assert len(v.revisar()) == 1
+    ssh.respuesta, ssh.code = "", 255
+    assert v.revisar() == []  # primer fallo: silencio, y no dice "✅ bri302 volvió"
+    m = v.revisar()
+    assert len(m) == 1 and "No logro entrar al servidor" in m[0]
+
+
+def test_servicios_coinciden_con_lion_ctl():
+    assert {"heladeria", "bri", "evolution", "escucha-313", "leo"} <= set(SERVICIOS)
