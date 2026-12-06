@@ -109,6 +109,10 @@ Jarvis entra por SSH al servidor de Oracle y solo puede pedir lo que permite `sa
 | `/reiniciar <servicio>` | Reinicia un servicio, siempre con botón de confirmación |
 | `/logs <servicio> [n]` | Registro sin secretos (máx. 80 líneas) |
 | `/vincular <instancia> [número]` | Manda el QR (o el código de 8 letras) y lo renueva solo hasta que quede vinculado |
+| `/parte` | Parte del día a pedido: chats de 24 h por bot, frenos bot contra bot, estados publicados y salud del servidor |
+| `/desplegar` | Actualiza ya los bots del servidor (con confirmación; solo baja lo que pasó las pruebas de GitHub) |
+
+**Parte diario**: sale solo a las 7:00 (`HERMES_PARTE_HORA`, `HERMES_PARTE=0` lo apaga).
 
 **Vigía del servidor**: cada 5 min revisa el servidor y avisa una sola vez si un bot se cae o entra en bucle, si un
 WhatsApp se desconecta de Evolution (con el `/vincular` listo) o si la RAM o el disco pasan del 90 %. También avisa ✅

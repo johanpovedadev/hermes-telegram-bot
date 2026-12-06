@@ -128,6 +128,12 @@ class Servidor:
             return False, f"No conozco «{servicio}». Puedo: {', '.join(SERVICIOS)}"
         return self._ctl(["logs", servicio, str(max(5, min(80, lineas)))], 60)
 
+    def resumen(self) -> Dict:
+        return self._json(["resumen"], 120)
+
+    def actualizar(self) -> Tuple[bool, str]:
+        return self._ctl(["actualizar"], 300)
+
     def vincular(self, instancia: str, numero: Optional[str] = None) -> Dict:
         args = ["vincular", instancia, "codigo", numero] if numero else ["vincular", instancia, "qr"]
         return self._json(args, 60)
@@ -227,3 +233,67 @@ class VigiaServidor:
         mensajes += [ok for k, (_, ok) in self._problemas.items() if k not in actuales and ok]
         self._problemas = actuales
         return mensajes
+
+
+def formatear_parte(estado: Dict, resumen: Dict) -> str:
+    """Parte diario (dic 2026): un solo mensaje con lo que pasó en las últimas 24 h y cómo está el servidor."""
+    lineas = ["☀️ Parte del día"]
+    if resumen.get("ok"):
+        for b in resumen.get("bots", []):
+            if b.get("error"):
+                lineas.append(f"⚠️ {b['bot']}: {b['error']}")
+            else:
+                alto = f" · {b['interes_alto']} con interés alto 🔥" if b.get("interes_alto") else ""
+                lineas.append(f"💬 {b['bot']}: {b.get('chats_24h', 0)} chats en 24 h{alto}")
+        frenos = resumen.get("frenos_bot_contra_bot", 0)
+        lineas.append(f"🛑 Freno bot contra bot: {frenos} chat(s) silenciados" if frenos else "🛑 Freno bot contra bot: sin incidentes")
+        lineas.append(f"📸 Estados publicados: {resumen.get('estados_publicados', 0)}")
+    else:
+        lineas.append(f"⚠️ No pude armar el resumen de chats: {resumen.get('error', '?')}")
+    if estado.get("ok"):
+        caidos = [c for c in estado.get("contenedores", []) if c.get("estado") != "running"]
+        wa_off = [w for w in estado.get("whatsapp", []) if w.get("estado") != "open"]
+        fallas = [p for p in estado.get("pm2", []) if p.get("horario") and p.get("salida") not in (0, None)]
+        if not (caidos or wa_off or fallas):
+            lineas.append("✅ Servidor: todo funcionando")
+        for c in caidos:
+            lineas.append(f"🔴 {_amigable(c.get('nombre', '?'))} está {c.get('estado')}")
+        for w in wa_off:
+            lineas.append(f"📵 WhatsApp {w.get('instancia')} desconectado: /vincular {w.get('instancia')}")
+        for p in fallas:
+            lineas.append(f"⚠️ {_amigable(p.get('nombre', '?'))} falló en su última corrida")
+        v = estado.get("version") or {}
+        if v.get("saas_bot"):
+            lineas.append(f"🧩 Versión de los bots: {v['saas_bot']}" + (" (esperando que un cliente termine su pedido para actualizar)" if v.get("esperando_pedido") else ""))
+        lineas.append(f"💾 RAM {estado.get('ram_pct', '?')}% · Disco {estado.get('disco_pct', '?')}%")
+    else:
+        lineas.append(f"🔴 No pude entrar al servidor: {estado.get('error', '?')}")
+    return "\n".join(lineas)
+
+
+def segundos_hasta(hora: str, ahora=None) -> float:
+    """Segundos hasta la próxima hora "HH:MM" local (hoy o mañana)."""
+    import datetime as _dt
+    ahora = ahora or _dt.datetime.now()
+    h, m = (int(x) for x in hora.split(":"))
+    objetivo = ahora.replace(hour=h, minute=m, second=0, microsecond=0)
+    if objetivo <= ahora:
+        objetivo += _dt.timedelta(days=1)
+    return (objetivo - ahora).total_seconds()
+
+
+async def bucle_parte(servidor: "Servidor", notify, hora: Optional[str] = None, veces: Optional[int] = None, dormir=None):
+    """Manda el parte diario a la hora fija (HERMES_PARTE_HORA, 07:00 por defecto). `veces`/`dormir` para pruebas."""
+    import asyncio
+    hora = hora or os.environ.get("HERMES_PARTE_HORA", "07:00")
+    dormir = dormir or asyncio.sleep
+    n = 0
+    while veces is None or n < veces:
+        await dormir(segundos_hasta(hora))
+        try:
+            estado = await asyncio.to_thread(servidor.estado)
+            resumen = await asyncio.to_thread(servidor.resumen)
+            await notify(formatear_parte(estado, resumen))
+        except Exception:
+            pass  # el parte nunca tumba a Jarvis
+        n += 1

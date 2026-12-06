@@ -3,6 +3,8 @@
 - /servidor              -> cómo está todo: bots, Evolution (WhatsApp), Leo, RAM y disco.
 - /reiniciar <servicio>  -> pide confirmación con botón antes de reiniciar (nunca de una).
 - /logs <servicio> [n]   -> últimas líneas del registro, sin secretos.
+- /parte                 -> el parte diario a pedido (el automático sale a las 7:00).
+- /desplegar             -> actualiza ya los bots del servidor (con confirmación).
 - /vincular <instancia> [numero] -> manda el QR (o el código de 8 letras si das el número) y lo renueva solo
                             hasta que quede vinculado: así no vence mientras se lo pasan a uno, como pasó el 6 dic.
 """
@@ -14,7 +16,7 @@ import os
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import CallbackQueryHandler, CommandHandler, ContextTypes
 
-from bot.core.servidor import SERVICIOS, Servidor, formatear_estado
+from bot.core.servidor import SERVICIOS, Servidor, formatear_estado, formatear_parte
 
 _servidor = None
 
@@ -107,11 +109,40 @@ async def _vincular(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(f"⌛ {inst} no se vinculó a tiempo. Vuelve a escribir /vincular {inst}.")
 
 
+async def cmd_parte(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """El parte diario a pedido (el automático sale a HERMES_PARTE_HORA)."""
+    await update.message.reply_text("📋 Armando el parte…")
+    srv = get_servidor()
+    estado = await asyncio.to_thread(srv.estado)
+    resumen = await asyncio.to_thread(srv.resumen)
+    await update.message.reply_text(formatear_parte(estado, resumen))
+
+
+async def cmd_desplegar(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Corre ya el actualizador del servidor: solo baja lo que pasó las pruebas de GitHub (develop)."""
+    botones = InlineKeyboardMarkup([[InlineKeyboardButton("✅ Sí, actualizar ya", callback_data="srv_desplegar:si"),
+                                     InlineKeyboardButton("❌ No", callback_data="srv_cancelar:x")]])
+    await update.message.reply_text("¿Actualizo ya los bots del servidor con lo último que pasó las pruebas? "
+                                    "Si un cliente está a mitad de pedido, espera a que termine.", reply_markup=botones)
+
+
+async def cb_desplegar(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    q = update.callback_query
+    await q.answer("Actualizando…")
+    await q.edit_message_text("🚀 Actualizando el servidor… (puede tardar un par de minutos)")
+    ok, out = await asyncio.to_thread(get_servidor().actualizar)
+    texto = (out or "").strip()
+    await q.edit_message_text((("✅ " if ok else "❌ ") + "Actualizador:\n" + texto)[-3900:])
+
+
 def get_handlers():
     return [
         CommandHandler("servidor", cmd_servidor),
         CommandHandler("reiniciar", cmd_reiniciar),
         CommandHandler("logs", cmd_logs),
         CommandHandler("vincular", cmd_vincular),
+        CommandHandler("parte", cmd_parte),
+        CommandHandler("desplegar", cmd_desplegar),
+        CallbackQueryHandler(cb_desplegar, pattern=r"^srv_desplegar:"),
         CallbackQueryHandler(cb_reiniciar, pattern=r"^srv_(reiniciar|cancelar):"),
     ]

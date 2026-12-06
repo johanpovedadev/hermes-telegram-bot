@@ -127,3 +127,61 @@ def test_tareas_con_horario_no_son_caidas():
     ssh.respuesta = estado(pm2=[{"nombre": "agentvents-redes-mensajes", "estado": "stopped", "horario": "43 */2 * * *", "salida": 1}])
     m = v.revisar()
     assert len(m) == 1 and "falló en su última corrida" in m[0]
+
+
+# --- Parte diario y /desplegar (dic 2026) ---------------------------------------------------------------------------
+import asyncio
+import datetime
+
+from bot.core.servidor import bucle_parte, formatear_parte, segundos_hasta
+
+RESUMEN = {"ok": True, "bots": [{"bot": "Bri Pilates (agente)", "chats_24h": 4, "interes_alto": 1, "total": 30},
+                                {"bot": "Mundo Helados Bot", "error": "no respondió"}],
+           "frenos_bot_contra_bot": 0, "estados_publicados": 3}
+
+
+def test_parte_todo_bien():
+    t = formatear_parte(estado(version={"saas_bot": "abc1234", "esperando_pedido": False}), RESUMEN)
+    assert "Bri Pilates (agente): 4 chats en 24 h · 1 con interés alto" in t
+    assert "Mundo Helados Bot: no respondió" in t
+    assert "sin incidentes" in t and "Estados publicados: 3" in t
+    assert "✅ Servidor: todo funcionando" in t and "abc1234" in t
+
+
+def test_parte_con_problemas():
+    malo = estado(whatsapp=[{"instancia": "johan313", "estado": "close"}],
+                  pm2=[{"nombre": "agentvents-redes-mensajes", "estado": "stopped", "horario": "43 */2 * * *", "salida": 1}])
+    t = formatear_parte(malo, dict(RESUMEN, frenos_bot_contra_bot=2))
+    assert "/vincular johan313" in t and "AgentVents redes mensajes falló" in t and "2 chat(s) silenciados" in t
+    assert "todo funcionando" not in t
+    assert "No pude entrar al servidor" in formatear_parte({"ok": False, "error": "x"}, {"ok": False, "error": "x"})
+
+
+def test_hora_del_parte():
+    ahora = datetime.datetime(2026, 12, 6, 6, 30)
+    assert segundos_hasta("07:00", ahora) == 30 * 60
+    assert segundos_hasta("06:00", ahora) == 23.5 * 3600  # ya pasó: mañana
+
+
+def test_bucle_parte_manda_un_mensaje():
+    ssh = SSHFalso()
+    enviados, esperas = [], []
+
+    async def notify(t):
+        enviados.append(t)
+
+    async def dormir(s):
+        esperas.append(s)
+
+    class S(Servidor):
+        def resumen(self):
+            return RESUMEN
+
+    asyncio.run(bucle_parte(S(run=ssh, host="h", llave="k"), notify, hora="07:00", veces=1, dormir=dormir))
+    assert len(enviados) == 1 and enviados[0].startswith("☀️ Parte del día") and esperas
+
+
+def test_desplegar_llama_al_actualizador():
+    ssh = SSHFalso("✅ Bots actualizados")
+    ok, out = srv(ssh).actualizar()
+    assert ok and "actualizados" in out and ssh.llamadas[-1][-1].endswith("lion-ctl.sh actualizar")
