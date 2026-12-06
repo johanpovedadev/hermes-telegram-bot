@@ -10,6 +10,7 @@ from bot.handlers.run import get_handlers as run_handlers
 from bot.handlers.callbacks import get_handlers as callback_handlers
 from bot.handlers.cola import get_handlers as cola_handlers
 from bot.handlers.chat import get_handlers as chat_handlers
+from bot.handlers.servidor import get_handlers as servidor_handlers
 
 from telegram.ext import ApplicationBuilder
 
@@ -28,6 +29,12 @@ def crear_post_init(allowed):
 
         if os.environ.get("HERMES_VIGIA", "1") != "0":
             app.create_task(bucle_vigia(Vigia(), notify))
+
+        # Vigía del servidor de Oracle (dic 2026): bots en Docker, WhatsApp de Evolution, Leo, RAM y disco.
+        from bot.handlers.servidor import get_servidor
+        if os.environ.get("HERMES_VIGIA_SERVIDOR", "1") != "0" and get_servidor().configurado:
+            from bot.core.servidor import VigiaServidor
+            app.create_task(bucle_vigia(VigiaServidor(get_servidor()), notify))
 
         # Cola de issues (issue #9): apagada por defecto; trabaja sola, así que se prende a propósito con HERMES_COLA=1.
         if os.environ.get("HERMES_COLA", "0") == "1":
@@ -74,6 +81,8 @@ def main():
     for handler in callback_handlers():
         app.add_handler(handler)
     for handler in cola_handlers():
+        app.add_handler(handler)
+    for handler in servidor_handlers():
         app.add_handler(handler)
     for handler in chat_handlers():
         app.add_handler(handler)

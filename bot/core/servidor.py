@@ -1,0 +1,217 @@
+"""Manos de Jarvis en el servidor de Oracle (dic 2026).
+
+En fácil: Jarvis entra al servidor por SSH (la misma llave que ya usan los .bat del PC) y SOLO puede pedirle a
+`lion-ctl.sh` lo que está en su lista: ver el estado, reiniciar un servicio, ver su registro o sacar el QR/código para
+vincular un WhatsApp. Nada de comandos libres.
+
+Técnico: SSH + "lista blanca" (allowlist) del lado del servidor (saas-bot/deploy/oracle/lion-ctl.sh). Para recordarlo:
+Jarvis tiene el control remoto, pero el control solo trae los botones que el servidor dejó poner.
+
+Config (.env de LionTelegram):
+  HERMES_ORACLE_HOST = ubuntu@<ip>          (o se lee ORACLE_IP de lion-platform-api/.env.oracle)
+  HERMES_ORACLE_KEY  = ruta de la llave     (por defecto Documents/empanadas/.oracle/oracle_lion)
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+from typing import Callable, Dict, List, Optional, Tuple
+
+from bot.core.config import DOCUMENTS_PATH
+
+CTL = "bash ~/lion-stack/saas-bot/deploy/oracle/lion-ctl.sh"
+SERVICIOS = ["heladeria", "django", "bri", "escucha-bri", "escucha-313", "evolution", "lion-api", "caddy", "postgres", "leo"]
+NOMBRES = {
+    "heladeria-bot": "Bot Mundo Helados", "heladeria-django": "Web/pedidos Mundo Helados", "bri-bot": "Bot Bri Pilates",
+    "escucha-bri": "Escucha Bri", "escucha-313": "Escucha 313", "lion-evolution": "Evolution (WhatsApp)",
+    "lion-api": "Lion Platform", "caddy": "Caddy (HTTPS)", "postgres": "Base de datos",
+    "bot-finance-telegram": "Leo Financiero",
+}
+
+Runner = Callable[[List[str], float], Tuple[int, str, str]]
+
+
+def _leer_env(ruta: str) -> Dict[str, str]:
+    out = {}
+    try:
+        with open(ruta, encoding="utf-8") as f:
+            for linea in f:
+                if "=" in linea and not linea.strip().startswith("#"):
+                    k, v = linea.strip().split("=", 1)
+                    out[k.strip()] = v.strip()
+    except OSError:
+        pass
+    return out
+
+
+def destino() -> Optional[str]:
+    host = os.environ.get("HERMES_ORACLE_HOST", "").strip()
+    if host:
+        return host
+    ip = _leer_env(os.path.join(DOCUMENTS_PATH, "lion-platform-api", ".env.oracle")).get("ORACLE_IP", "")
+    return f"ubuntu@{ip}" if ip else None
+
+
+def _llave() -> Optional[str]:
+    """En Windows, ssh rechaza la llave si otros usuarios la pueden leer: se copia a ~/.jarvis con permisos propios
+    (igual que hacen los .bat con icacls)."""
+    origen = os.path.expanduser(os.environ.get("HERMES_ORACLE_KEY", "") or os.path.join(DOCUMENTS_PATH, "empanadas", ".oracle", "oracle_lion"))
+    if not os.path.exists(origen):
+        return None
+    if sys.platform != "win32":
+        return origen
+    dest = os.path.join(os.path.expanduser(os.environ.get("HERMES_DATA_DIR", "~/.jarvis")), "oracle_key")
+    try:
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        if not os.path.exists(dest):
+            shutil.copyfile(origen, dest)
+            usuario = os.environ.get("USERNAME", "")
+            subprocess.run(["icacls", dest, "/inheritance:r", "/grant:r", f"{usuario}:R"], capture_output=True, timeout=15)
+        return dest
+    except Exception:
+        return origen
+
+
+def ssh_runner(argv: List[str], timeout: float) -> Tuple[int, str, str]:
+    r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, encoding="utf-8", errors="replace")
+    return r.returncode, r.stdout, r.stderr
+
+
+class Servidor:
+    def __init__(self, run: Runner = ssh_runner, host: Optional[str] = None, llave: Optional[str] = None):
+        self.run = run
+        self.host = host if host is not None else destino()
+        self.llave = llave if llave is not None else _llave()
+
+    @property
+    def configurado(self) -> bool:
+        return bool(self.host and self.llave)
+
+    def _ctl(self, args: List[str], timeout: float = 60) -> Tuple[bool, str]:
+        if not self.configurado:
+            return False, "Falta configurar el servidor (HERMES_ORACLE_HOST / llave de Oracle)."
+        for a in args:  # nada raro viaja al servidor: solo letras, números, guiones
+            if not all(c.isalnum() or c in "-_" for c in a):
+                return False, "Orden con caracteres no permitidos."
+        cmd = ["ssh", "-i", self.llave, "-o", "BatchMode=yes", "-o", "ConnectTimeout=20",
+               "-o", "StrictHostKeyChecking=accept-new", self.host, " ".join([CTL, *args])]
+        try:
+            code, out, err = self.run(cmd, timeout)
+        except subprocess.TimeoutExpired:
+            return False, "El servidor no respondió a tiempo."
+        except FileNotFoundError:
+            return False, "No encontré ssh en este equipo."
+        if code != 0 and not out.strip():
+            return False, f"El servidor respondió con error: {(err or '').strip()[:200]}"
+        return True, out
+
+    def _json(self, args: List[str], timeout: float = 60) -> Dict:
+        ok, out = self._ctl(args, timeout)
+        if not ok:
+            return {"ok": False, "error": out}
+        try:
+            return json.loads(out.strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            return {"ok": False, "error": "Respuesta del servidor no entendible."}
+
+    def estado(self) -> Dict:
+        return self._json(["estado"], 90)
+
+    def reiniciar(self, servicio: str) -> Dict:
+        if servicio not in SERVICIOS:
+            return {"ok": False, "error": f"No conozco «{servicio}». Puedo: {', '.join(SERVICIOS)}"}
+        return self._json(["reiniciar", servicio], 120)
+
+    def logs(self, servicio: str, lineas: int = 30) -> Tuple[bool, str]:
+        if servicio not in SERVICIOS:
+            return False, f"No conozco «{servicio}». Puedo: {', '.join(SERVICIOS)}"
+        return self._ctl(["logs", servicio, str(max(5, min(80, lineas)))], 60)
+
+    def vincular(self, instancia: str, numero: Optional[str] = None) -> Dict:
+        args = ["vincular", instancia, "codigo", numero] if numero else ["vincular", instancia, "qr"]
+        return self._json(args, 60)
+
+
+def _amigable(nombre: str) -> str:
+    for clave, texto in NOMBRES.items():
+        if clave in nombre:
+            return texto
+    return nombre
+
+
+def formatear_estado(d: Dict) -> str:
+    """Texto corto para el celular (texto plano)."""
+    if not d.get("ok"):
+        return f"🔴 No pude leer el servidor: {d.get('error', '?')}"
+    lineas = ["🖥️ Servidor Oracle"]
+    for c in d.get("contenedores", []):
+        icono = "🟢" if c.get("estado") == "running" else "🔴"
+        extra = f" · {c['ram']}" if c.get("ram") else ""
+        rein = f" · {c['reinicios']} reinicios" if c.get("reinicios") else ""
+        lineas.append(f"{icono} {_amigable(c.get('nombre', '?'))}{extra}{rein}")
+    for p in d.get("pm2", []):
+        icono = "🟢" if p.get("estado") == "online" else "🔴"
+        lineas.append(f"{icono} {_amigable(p.get('nombre', '?'))} (PM2)")
+    if d.get("whatsapp"):
+        lineas.append("📱 WhatsApp (Evolution)")
+        for w in d["whatsapp"]:
+            icono = "🟢" if w.get("estado") == "open" else "🔴"
+            num = f" …{w['numero']}" if w.get("numero") else ""
+            lineas.append(f"{icono} {w.get('instancia')}{num}: {'conectado' if w.get('estado') == 'open' else 'DESCONECTADO'}")
+    lineas.append(f"💾 RAM {d.get('ram_pct', '?')}% · Disco {d.get('disco_pct', '?')}%")
+    return "\n".join(lineas)
+
+
+class VigiaServidor:
+    """Revisa el servidor cada rato y avisa UNA vez cada problema (y ✅ cuando se arregla), como el vigía de PM2."""
+
+    def __init__(self, servidor: Servidor, umbral_pct: int = None, max_reinicios: int = None):
+        self.servidor = servidor
+        self.umbral = umbral_pct or int(os.environ.get("HERMES_VIGIA_SERVIDOR_UMBRAL", 90))
+        self.max_reinicios = max_reinicios or int(os.environ.get("HERMES_VIGIA_SERVIDOR_REINICIOS", 3))
+        self._problemas: Dict[str, Tuple[str, str]] = {}
+        self._reinicios: Dict[str, int] = {}
+        self._fallos_lectura = 0
+
+    def revisar(self) -> List[str]:
+        d = self.servidor.estado()
+        actuales: Dict[str, Tuple[str, str]] = {}  # clave -> (aviso, texto cuando se arregla)
+        if not d.get("ok"):
+            self._fallos_lectura += 1
+            if self._fallos_lectura >= 2:  # un tropiezo de red no es una caída
+                actuales["servidor"] = (f"🔴 No logro entrar al servidor de Oracle: {d.get('error', '?')}",
+                                        "✅ Volví a entrar al servidor de Oracle.")
+            for k, v in self._problemas.items():  # sin datos, no se inventan recuperaciones
+                if k != "servidor":
+                    actuales[k] = v
+        else:
+            self._fallos_lectura = 0
+            for c in d.get("contenedores", []):
+                n = c.get("nombre", "?")
+                a = _amigable(n)
+                if c.get("estado") != "running":
+                    actuales[f"caido:{n}"] = (f"🔴 {a} está {c.get('estado')}. Revísalo con /logs o /reiniciar.",
+                                              f"✅ {a} volvió a funcionar.")
+                antes = self._reinicios.get(n)
+                ahora = int(c.get("reinicios") or 0)
+                self._reinicios[n] = ahora
+                if antes is not None and ahora - antes >= self.max_reinicios:
+                    actuales[f"bucle:{n}"] = (f"🔁 {a} se reinició {ahora - antes} veces desde la última revisión.", "")
+            for p in d.get("pm2", []):
+                a = _amigable(p.get("nombre", "?"))
+                if p.get("estado") != "online":
+                    actuales[f"caido:{p.get('nombre')}"] = (f"🔴 {a} está {p.get('estado')} (PM2 del servidor).",
+                                                            f"✅ {a} volvió a funcionar.")
+            for w in d.get("whatsapp", []):
+                i = w.get("instancia")
+                if w.get("estado") != "open":
+                    actuales[f"wa:{i}"] = (f"📵 El WhatsApp {i} se DESCONECTÓ de Evolution. Para vincularlo de nuevo: /vincular {i}",
+                                           f"✅ El WhatsApp {i} volvió a conectarse.")
+            for clave, nombre in (("ram_pct", "RAM"), ("disco_pct", "Disco")):
+                if int(d.get(clave) or 0) >= self.umbral:
+                    actuales[f"rec:{clave}"] = (f"⚠️ {nombre} del servidor al {d.get(clave)}%.", f"✅ {nombre} del servidor bajó de {self.umbral}%.")
+        mensajes = [aviso for k, (aviso, _) in actuales.items() if k not in self._problemas]
+        mensajes += [ok for k, (_, ok) in self._problemas.items() if k not in actuales and ok]
+        self._problemas = actuales
+        return mensajes

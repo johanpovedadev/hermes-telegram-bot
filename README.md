@@ -97,3 +97,23 @@ python bot.py
 - `notify_permission.py`: hook `Notification` de Claude Code (avisa cuando pide un permiso).
 - `scripts/probar_deepseek.py`: prueba la IA de `/chat` con tu `DEEPSEEK_API_KEY` y `DEEPSEEK_MODEL`.
 - Reglas del ecosistema: ver `REGLAS_ECOSISTEMA.md` (PR `docs/reglas-ecosistema`).
+
+## Servidor Oracle: las manos de Jarvis (dic 2026)
+
+Jarvis entra por SSH al servidor de Oracle y solo puede pedir lo que permite `saas-bot/deploy/oracle/lion-ctl.sh`
+(lista blanca). Comandos:
+
+| Comando | Qué hace |
+|---|---|
+| `/servidor` | Bots en Docker, WhatsApp de Evolution, Leo, RAM y disco |
+| `/reiniciar <servicio>` | Reinicia un servicio, siempre con botón de confirmación |
+| `/logs <servicio> [n]` | Registro sin secretos (máx. 80 líneas) |
+| `/vincular <instancia> [número]` | Manda el QR (o el código de 8 letras) y lo renueva solo hasta que quede vinculado |
+
+**Vigía del servidor**: cada 5 min revisa el servidor y avisa una sola vez si un bot se cae o entra en bucle, si un
+WhatsApp se desconecta de Evolution (con el `/vincular` listo) o si la RAM o el disco pasan del 90 %. También avisa ✅
+cuando se arregla. Un tropiezo de red no cuenta: solo avisa si falla dos veces seguidas.
+
+Config en `.env` (opcional, por defecto usa lo que ya tienen los .bat del PC):
+`HERMES_ORACLE_HOST=ubuntu@<ip>` (si no, lee `ORACLE_IP` de `lion-platform-api/.env.oracle`),
+`HERMES_ORACLE_KEY` (si no, `empanadas/.oracle/oracle_lion`), `HERMES_VIGIA_SERVIDOR=0` para apagar el vigía.
