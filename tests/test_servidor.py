@@ -195,3 +195,10 @@ def test_pm2_stopped_sin_horario_no_es_alarma():
     ssh.respuesta = estado(pm2=[{"nombre": "bot-finance-telegram", "estado": "errored"}])
     m = v.revisar()
     assert len(m) == 1 and "Leo Financiero se cayó" in m[0]
+
+
+def test_parte_trae_costo_de_ia():
+    r = dict(RESUMEN, ia=[{"negocio": "heladeria", "ayer_usd": 0.21, "ayer_llamadas": 120, "mes_usd": 1.5},
+                          {"negocio": "pilates_clientas", "ayer_usd": 0.05, "ayer_llamadas": 30, "mes_usd": 0.4}])
+    t = formatear_parte(estado(), r)
+    assert "💵 IA ayer: US$0.26 (heladeria US$0.21 · pilates_clientas US$0.05) · en el mes: US$1.90" in t

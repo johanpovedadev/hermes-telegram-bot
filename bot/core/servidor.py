@@ -251,6 +251,12 @@ def formatear_parte(estado: Dict, resumen: Dict) -> str:
         frenos = resumen.get("frenos_bot_contra_bot", 0)
         lineas.append(f"🛑 Freno bot contra bot: {frenos} chat(s) silenciados" if frenos else "🛑 Freno bot contra bot: sin incidentes")
         lineas.append(f"📸 Estados publicados: {resumen.get('estados_publicados', 0)}")
+        ia = resumen.get("ia") or []
+        if ia:
+            ayer = sum(float(x.get("ayer_usd") or 0) for x in ia)
+            mes = sum(float(x.get("mes_usd") or 0) for x in ia)
+            detalle = " · ".join(f"{x['negocio']} US${float(x.get('ayer_usd') or 0):.2f}" for x in ia if x.get("ayer_usd"))
+            lineas.append(f"💵 IA ayer: US${ayer:.2f}" + (f" ({detalle})" if detalle else "") + f" · en el mes: US${mes:.2f}")
     else:
         lineas.append(f"⚠️ No pude armar el resumen de chats: {resumen.get('error', '?')}")
     if estado.get("ok"):
