@@ -163,8 +163,8 @@ def formatear_estado(d: Dict) -> str:
             icono = "⏰" if p.get("salida") in (0, None) else "⚠️"
             lineas.append(f"{icono} {_amigable(p.get('nombre', '?'))} (programada {p['horario']})")
             continue
-        icono = "🟢" if p.get("estado") == "online" else "🔴"
-        lineas.append(f"{icono} {_amigable(p.get('nombre', '?'))} (PM2)")
+        icono = {"online": "🟢", "errored": "🔴"}.get(p.get("estado"), "⏸️")
+        lineas.append(f"{icono} {_amigable(p.get('nombre', '?'))} (PM2{'' if p.get('estado') == 'online' else ', ' + str(p.get('estado'))})")
     if d.get("whatsapp"):
         lineas.append("📱 WhatsApp (Evolution)")
         for w in d["whatsapp"]:
@@ -218,8 +218,11 @@ class VigiaServidor:
                         actuales[f"falla:{p.get('nombre')}"] = (f"⚠️ {a} falló en su última corrida (código {p.get('salida')}). Mira /logs.",
                                                                 f"✅ {a} volvió a correr bien.")
                     continue
-                if p.get("estado") != "online":
-                    actuales[f"caido:{p.get('nombre')}"] = (f"🔴 {a} está {p.get('estado')} (PM2 del servidor).",
+                # En PM2, "stopped" es apagado a propósito o tarea que terminó su corrida; la caída real es "errored"
+                # (se cayó y PM2 se rindió de reiniciarlo). Así un servidor con lion-ctl viejo (sin horario) tampoco
+                # da falsas alarmas (6 dic 2026: 3 tandas de "AgentVents está stopped").
+                if p.get("estado") == "errored":
+                    actuales[f"caido:{p.get('nombre')}"] = (f"🔴 {a} se cayó y PM2 dejó de reiniciarlo. Mira /logs.",
                                                             f"✅ {a} volvió a funcionar.")
             for w in d.get("whatsapp", []):
                 i = w.get("instancia")
