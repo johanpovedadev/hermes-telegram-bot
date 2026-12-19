@@ -382,3 +382,77 @@ class TestCliente:
         monkeypatch.setattr(ai.urllib.request, "urlopen", lambda *a, **k: pytest.fail("no debe salir a la red"))
         with pytest.raises(RuntimeError, match="no configurada"):
             ai.llamar_con_herramientas([], [])
+
+
+# ---------------------------------------------------------------- escenarios de Johan (de punta a punta) --------
+class TestEscenariosJohan:
+    """Los 3 mensajes que Johan iba a probar en Telegram, con la caja de herramientas real, el handler real y una
+    IA simulada que hace lo que haría el modelo. Comprueban el cableado completo: mensaje → herramienta → respuesta
+    → botón. No miden qué tan bien entiende un modelo real (eso solo se ve con tokens reales)."""
+
+    def setup_method(self):
+        from bot.handlers import chat
+        chat._pendientes.clear()
+        self.chat = chat
+        self.srv = ServidorFalso()
+        self.caja = caja(self.srv)
+
+    def teardown_method(self):
+        self.chat.set_agente(None)
+
+    def _hablar(self, texto_johan, guion):
+        ia = IASimulada(guion)
+        self.chat.set_agente(Agente(list(self.caja.values()), ia))
+        u = actualizacion(texto_johan)
+        asyncio.run(self.chat.mensaje(u, MagicMock()))
+        return u, ia
+
+    def test_como_va_el_bot_de_bri(self):
+        u, ia = self._hablar("¿cómo va el bot de Bri?",
+                             [usar("estado_servidor"), texto("🟢 El bot de Bri Pilates está funcionando.")])
+        lo_que_vio_la_ia = ia.recibido[1]["mensajes"][-1]["content"]
+        assert "🟢 Bot Bri Pilates" in lo_que_vio_la_ia, "la IA recibe el estado real del servidor"
+        assert u.message.reply_text.await_args.args[0] == "🟢 El bot de Bri Pilates está funcionando."
+        assert self.srv.reinicios == []
+
+    def test_cuanto_llevamos_gastado_en_ia(self):
+        u, ia = self._hablar("¿cuánto llevamos gastado en IA este mes?",
+                             [usar("gasto_ia"), texto("En el mes van US$4.40: heladería 3.40 y Bri 1.00.")])
+        lo_que_vio_la_ia = ia.recibido[1]["mensajes"][-1]["content"]
+        assert "heladeria: ayer 0.12 · en el mes 3.40" in lo_que_vio_la_ia
+        assert "bri: ayer sin dato" in lo_que_vio_la_ia, "dato ausente se dice, no se pone en 0"
+        assert "Total: ayer 0.12 · en el mes 4.40" in lo_que_vio_la_ia
+        assert "US$4.40" in u.message.reply_text.await_args.args[0]
+
+    def _pedir_reinicio(self):
+        u, _ = self._hablar("reinicia el bot de Bri",
+                            [usar("reiniciar_servicio", {"servicio": "bri"}, content="Va, lo reinicio.")])
+        assert self.srv.reinicios == [], "proponer no es reiniciar"
+        kw = u.message.reply_text.await_args.kwargs
+        assert "¿Reinicio bri?" in u.message.reply_text.await_args.args[0]
+        si, no = kw["reply_markup"].inline_keyboard[0]
+        assert (si.text, no.text) == ("✅ Sí", "❌ No")
+        return si, no
+
+    def _tocar(self, data):
+        u = MagicMock()
+        u.effective_chat.id = 5
+        u.callback_query.data = data
+        u.callback_query.answer = AsyncMock()
+        u.callback_query.edit_message_text = AsyncMock()
+        asyncio.run(self.chat.confirmar(u, MagicMock()))
+        return u.callback_query
+
+    def test_reinicia_bri_y_johan_dice_no(self):
+        si, no = self._pedir_reinicio()
+        q = self._tocar(no.callback_data)
+        assert self.srv.reinicios == [], "con ❌ No no se toca nada"
+        assert "No hice nada" in q.edit_message_text.await_args.args[0]
+        q2 = self._tocar(si.callback_data)  # el ✅ viejo ya no sirve después del ❌
+        assert self.srv.reinicios == [] and "venció" in q2.answer.await_args.args[0]
+
+    def test_reinicia_bri_y_johan_dice_si(self):
+        si, _ = self._pedir_reinicio()
+        q = self._tocar(si.callback_data)
+        assert self.srv.reinicios == ["bri"]
+        assert "✅ bri reiniciado." in q.edit_message_text.await_args.args[0]
