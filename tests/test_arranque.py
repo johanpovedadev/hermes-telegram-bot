@@ -91,30 +91,42 @@ class TestIA:
 
 
 class TestChat:
+    """/chat ahora pasa por el agente (dic 2026); aquí con IA simulada."""
+
+    @pytest.fixture(autouse=True)
+    def _limpio(self):
+        import bot.handlers.chat as ch
+        yield
+        ch.set_agente(None)
+
     @pytest.mark.asyncio
-    async def test_sin_pregunta_muestra_uso(self, mock_update, mock_context):
+    async def test_sin_pregunta_explica_como_hablarle(self, mock_update, mock_context):
         from bot.handlers.chat import chat
         mock_context.args = []
         await chat(mock_update, mock_context)
-        assert "Uso:" in mock_update.message.reply_text.call_args[0][0]
+        assert "Escríbeme normal" in mock_update.message.reply_text.call_args[0][0]
 
     @pytest.mark.asyncio
-    async def test_ia_no_configurada_avisa(self, mock_update, mock_context, monkeypatch):
+    async def test_ia_no_configurada_avisa(self, mock_update, mock_context):
         import bot.handlers.chat as ch
+        from bot.core.agente import Agente
         mock_context.args = ["hola"]
 
-        def falla(_):
+        def falla(m, h):
             raise RuntimeError("IA no configurada")
 
-        monkeypatch.setattr(ch, "preguntar_a_ia", falla)
+        ch.set_agente(Agente([], falla))
+        mock_update.message.chat.send_action = AsyncMock()
         await ch.chat(mock_update, mock_context)
         assert "⚠️" in mock_update.message.reply_text.call_args[0][0]
 
     @pytest.mark.asyncio
-    async def test_responde(self, mock_update, mock_context, monkeypatch):
+    async def test_responde(self, mock_update, mock_context):
         import bot.handlers.chat as ch
+        from bot.core.agente import Agente
         mock_context.args = ["resume", "LionCore"]
-        monkeypatch.setattr(ch, "preguntar_a_ia", lambda q: f"resp:{q}")
+        ch.set_agente(Agente([], lambda m, h: {"role": "assistant", "content": f"resp:{m[-1]['content']}"}))
+        mock_update.message.chat.send_action = AsyncMock()
         await ch.chat(mock_update, mock_context)
         assert mock_update.message.reply_text.call_args[0][0] == "resp:resume LionCore"
 
