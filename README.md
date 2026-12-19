@@ -17,11 +17,50 @@ copy .env.example .env
 python bot.py
 ```
 
+## Háblale normal: Jarvis es un agente (dic 2026)
+
+Ya no hace falta acordarse de los comandos. Escríbele como a una persona:
+
+- «¿cómo va el bot de Bri?» → mira el servidor y te cuenta.
+- «¿cuánto llevamos gastado en IA este mes?» → lee el gasto por negocio (si no hay dato, lo dice; nunca pone 0).
+- «¿cuántos clientes con interés alto hubo hoy?» → saca el parte del día.
+- «¿qué videos tengo para publicar?» / «publica el de hoy» → lee la bandeja y te propone publicar.
+- «que el bot de Bri confirme la cita un día antes» → te propone encargarlo a la cola de desarrollo.
+
+**En fácil:** la IA es el cerebro, las herramientas son las manos y tu ✅ es la firma. Jarvis escoge la herramienta,
+la usa y te responde con sus palabras.
+
+**Técnico:** agente con *tool calling* en formato OpenAI (`bot/core/agente.py`). Las herramientas
+(`bot/core/herramientas.py`) son las mismas funciones de los comandos de siempre, con listas cerradas (servicios,
+proyectos habilitados). Las de lectura van solas; las que cambian algo (reiniciar, actualizar, publicar, descartar,
+encargar un cambio) solo salen como propuesta con botones ✅ Sí / ❌ No y vencen a los 30 minutos.
+
+| Herramienta | Qué hace | ¿Pide ✅? |
+|---|---|---|
+| `estado_servidor` | Bots en Oracle, WhatsApp de Evolution, RAM y disco | No |
+| `resumen_del_dia` | Chats 24 h, interés alto, frenos, estados, gasto IA | No |
+| `gasto_ia` | Gasto de IA de los bots por negocio (ayer y mes) | No |
+| `ver_logs` | Registro de un servicio | No |
+| `estado_pc` | PM2, puertos, CI y trabajos del PC | No |
+| `ver_cola` · `ver_trabajos` · `listar_proyectos` | Cola de issues, trabajos del agente, proyectos | No |
+| `bandeja_publicaciones` · `revisar_competencia` | Videos por publicar; competencia en YouTube | No |
+| `reiniciar_servicio` · `actualizar_servidor` | Reinicia un servicio; actualiza los bots | **Sí** |
+| `publicar_post` · `descartar_post` | Publica (queda público) o saca un video de la bandeja | **Sí** |
+| `pedir_cambio` | Crea el issue `hermes:listo` para que la cola lo programe | **Sí** |
+
+- Recuerda los últimos mensajes de la charla; `/olvidar` la borra.
+- `/chat <pregunta>` sigue funcionando y hace lo mismo.
+- Necesita `AI_PROVIDER`, `DEEPSEEK_API_KEY` y un `DEEPSEEK_MODEL` **que acepte herramientas**. Si el modelo no las
+  acepta, Jarvis te lo dice con un mensaje claro. `HERMES_AGENTE=0` apaga el texto libre (los comandos siguen).
+- Las pruebas usan una IA simulada (`tests/test_agente.py`): nunca gastan tokens.
+
 ## Comandos del Bot
 
 | Comando | Descripción |
 |---------|-------------|
 | `/start` | Menú de comandos |
+| (texto normal) · `/chat` | Le hablas normal y el agente decide qué hacer |
+| `/olvidar` | Borra la memoria de la charla con el agente |
 | `/status` | Verifica OpenCode CLI |
 | `/proyectos` | Lista carpetas en Documentos |
 | `/run [proyecto] [tarea]` | Lanza el agente en segundo plano (solo proyectos habilitados en `projects.yaml`) |
