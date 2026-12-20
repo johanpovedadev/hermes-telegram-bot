@@ -10,6 +10,7 @@ funciones "getter" para que nada se conecte al importar (inyección de dependenc
 
 Para recordarlo: lectura = va solo; escritura = pasa por tu ✅.
 """
+import os
 from typing import Callable, Dict, List, Optional
 
 from bot.core.agente import Herramienta
@@ -71,10 +72,17 @@ def texto_bandeja(d: dict) -> str:
     return "\n".join(lineas)
 
 
+def cola_prendida() -> bool:
+    """La cola que programa sola solo corre con HERMES_COLA=1 (bot.py). Apagada, el issue queda anotado y nada más."""
+    return os.environ.get("HERMES_COLA", "0") == "1"
+
+
 def crear_herramientas(servidor: Callable, cola: Callable, registro: Callable, manager: Callable,
-                       estado_pc: Callable[[], str], crear_issue: Callable) -> List[Herramienta]:
+                       estado_pc: Callable[[], str], crear_issue: Callable,
+                       cola_activa: Callable[[], bool] = cola_prendida) -> List[Herramienta]:
     """`servidor`, `cola`, `registro`, `manager`: funciones que devuelven el objeto (se llaman al usar la herramienta).
-    `estado_pc()`: texto de /estado. `crear_issue(proyecto, pedido)`: crea el issue con hermes:listo."""
+    `estado_pc()`: texto de /estado. `crear_issue(proyecto, pedido)`: crea el issue con hermes:listo.
+    `cola_activa()`: si la cola de desarrollo está prendida en este PC."""
 
     def habilitados() -> List[str]:
         return [p.nombre for p in registro().proyectos if p.habilitado and p.repo]
@@ -89,8 +97,15 @@ def crear_herramientas(servidor: Callable, cola: Callable, registro: Callable, m
     def _pedir_cambio(args: dict) -> str:
         p = registro().obtener(args["proyecto"])
         enlace = crear_issue(p, args["pedido"])
+        texto = f"📝 Anotado en {p.nombre}: {enlace}\n"
+        if not cola_activa():
+            return texto + ("⚠️ La cola de desarrollo está apagada en tu PC (HERMES_COLA=0), así que nadie lo va a "
+                            "programar todavía. Préndela con HERMES_COLA=1 y reinicia Jarvis.")
         freno = cola().freno()
-        return f"📝 Anotado en {p.nombre}: {enlace}\n" + (f"Ojo: {freno}" if freno else "La cola lo toma en la próxima vuelta.")
+        if freno:
+            return texto + f"⏸️ La cola está frenada: {freno}. Con /reanudar sigue."
+        return texto + ("🛠️ La cola lo toma en la próxima vuelta: el agente lo programa, corre las pruebas, abre el PR "
+                        "y te escribo aquí para que lo pruebes con ✅ Funciona / ❌ No funciona.")
 
     def _publicar(args: dict) -> str:
         r = servidor().publicar(args["archivo"])

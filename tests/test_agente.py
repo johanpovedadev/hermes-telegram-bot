@@ -184,16 +184,17 @@ class ServidorFalso:
         return {"ok": True, "resultados": {"facebook": {"success": True}}}
 
 
-def caja(servidor=None, issues=None):
+def caja(servidor=None, issues=None, cola_activa=True, freno=None):
     servidor = servidor or ServidorFalso()
     p = SimpleNamespace(nombre="saas-bot", repo="johanpovedadev/saas-bot", habilitado=True)
     apagado = SimpleNamespace(nombre="lioncore", repo="johanpovedadev/LionCore", habilitado=False)
     registro = SimpleNamespace(proyectos=[p, apagado], obtener=lambda n: {"saas-bot": p, "lioncore": apagado}.get(n))
     issues = issues if issues is not None else []
-    cola = SimpleNamespace(freno=lambda: None, resumen=lambda: "📋 Cola vacía")
+    cola = SimpleNamespace(freno=lambda: freno, resumen=lambda: "📋 Cola vacía")
     lista = H.crear_herramientas(servidor=lambda: servidor, cola=lambda: cola, registro=lambda: registro,
                                  manager=lambda: None, estado_pc=lambda: "PC ok",
-                                 crear_issue=lambda proy, pedido: (issues.append((proy.nombre, pedido)), "https://x/1")[1])
+                                 crear_issue=lambda proy, pedido: (issues.append((proy.nombre, pedido)), "https://x/1")[1],
+                                 cola_activa=lambda: cola_activa)
     return {h.nombre: h for h in lista}
 
 
@@ -456,3 +457,76 @@ class TestEscenariosJohan:
         q = self._tocar(si.callback_data)
         assert self.srv.reinicios == ["bri"]
         assert "✅ bri reiniciado." in q.edit_message_text.await_args.args[0]
+
+
+class TestPedirCambiosDesdeTelegram:
+    """Johan (20 dic 2026): pedirle a Jarvis un cambio de código desde Telegram. Jarvis dice qué entendió, propone el
+    issue con botones, y solo con ✅ lo anota para que la cola lo programe y le avise para probarlo."""
+
+    PEDIDO = "En saas-bot, que el bot de Bri le recuerde a la clienta su clase un día antes. Listo si llega el recordatorio."
+
+    def setup_method(self):
+        from bot.handlers import chat
+        chat._pendientes.clear()
+        self.chat = chat
+        self.issues = []
+
+    def teardown_method(self):
+        self.chat.set_agente(None)
+
+    def _proponer(self, **kw):
+        c = caja(issues=self.issues, **kw)
+        guion = [usar("listar_proyectos", cid="a"),
+                 usar("pedir_cambio", {"proyecto": "saas-bot", "pedido": self.PEDIDO}, cid="b",
+                      content="Entendí: que el bot de Bri recuerde la clase un día antes, en saas-bot.")]
+        ia = IASimulada(guion)
+        self.chat.set_agente(Agente(list(c.values()), ia))
+        u = actualizacion("quiero que el bot de Bri le recuerde la clase a las clientas un día antes")
+        asyncio.run(self.chat.mensaje(u, MagicMock()))
+        return u, ia
+
+    def _tocar(self, data):
+        u = MagicMock()
+        u.effective_chat.id = 5
+        u.callback_query.data = data
+        u.callback_query.answer = AsyncMock()
+        u.callback_query.edit_message_text = AsyncMock()
+        asyncio.run(self.chat.confirmar(u, MagicMock()))
+        return u.callback_query.edit_message_text.await_args.args[0]
+
+    def test_dice_que_entendio_y_no_anota_sin_el_si(self):
+        u, ia = self._proponer()
+        assert "saas-bot (johanpovedadev/saas-bot): habilitado" in ia.recibido[1]["mensajes"][-1]["content"]
+        mostrado = u.message.reply_text.await_args.args[0]
+        assert mostrado.startswith("Entendí: que el bot de Bri recuerde la clase")
+        assert "¿Encargo este cambio en saas-bot?" in mostrado and self.PEDIDO in mostrado
+        assert self.issues == [], "sin ✅ no se crea el issue"
+
+    def test_con_no_no_se_anota_nada(self):
+        u, _ = self._proponer()
+        no = u.message.reply_text.await_args.kwargs["reply_markup"].inline_keyboard[0][1]
+        assert "No hice nada" in self._tocar(no.callback_data)
+        assert self.issues == []
+
+    def test_con_si_queda_el_issue_y_le_cuenta_que_sigue(self):
+        u, _ = self._proponer()
+        si = u.message.reply_text.await_args.kwargs["reply_markup"].inline_keyboard[0][0]
+        final = self._tocar(si.callback_data)
+        assert self.issues == [("saas-bot", self.PEDIDO)]
+        assert "Anotado en saas-bot: https://x/1" in final
+        assert "te escribo aquí para que lo pruebes" in final
+
+    def test_avisa_si_la_cola_esta_apagada(self):
+        u, _ = self._proponer(cola_activa=False)
+        si = u.message.reply_text.await_args.kwargs["reply_markup"].inline_keyboard[0][0]
+        final = self._tocar(si.callback_data)
+        assert "cola de desarrollo está apagada" in final and "HERMES_COLA=1" in final
+
+    def test_avisa_si_la_cola_esta_frenada(self):
+        u, _ = self._proponer(freno="pausada a mano con /pausar")
+        si = u.message.reply_text.await_args.kwargs["reply_markup"].inline_keyboard[0][0]
+        assert "frenada: pausada a mano" in self._tocar(si.callback_data)
+
+    def test_el_prompt_le_explica_el_flujo(self):
+        p = system_prompt(dt.datetime(2026, 12, 20, 8, 0))
+        assert "qué entendiste" in p and "pedir_cambio" in p

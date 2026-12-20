@@ -48,6 +48,10 @@ encargar un cambio) solo salen como propuesta con botones ✅ Sí / ❌ No y ven
 | `publicar_post` · `descartar_post` | Publica (queda público) o saca un video de la bandeja | **Sí** |
 | `pedir_cambio` | Crea el issue `hermes:listo` para que la cola lo programe | **Sí** |
 
+- **Pedir cambios de código desde Telegram:** «quiero que el bot de Bri recuerde la clase un día antes». Jarvis te
+  dice qué entendió y en qué proyecto, y te propone el issue con ✅/❌. Con ✅ queda el issue `hermes:listo`; la cola
+  lo programa, corre las pruebas, abre el PR y te escribe para que lo pruebes. Para que alguien lo programe hace
+  falta `HERMES_COLA=1`; si está apagada, Jarvis te lo dice en vez de prometer.
 - Recuerda los últimos mensajes de la charla; `/olvidar` la borra.
 - `/chat <pregunta>` sigue funcionando y hace lo mismo.
 - Necesita `AI_PROVIDER`, `DEEPSEEK_API_KEY` y un `DEEPSEEK_MODEL` **que acepte herramientas**. Si el modelo no las
