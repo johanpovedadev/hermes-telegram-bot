@@ -1,0 +1,197 @@
+"""La caja de herramientas del agente Jarvis (dic 2026).
+
+En fácil: cada herramienta es algo que Jarvis ya sabía hacer con un comando (/servidor, /parte, /pedir...), pero
+ahora con una descripción para que la IA sepa cuándo usarla. No hay acciones nuevas por la puerta de atrás: todo
+pasa por las mismas funciones de siempre y por la lista blanca del servidor (lion-ctl.sh).
+
+Técnico: cada `Herramienta` lleva su esquema JSON (lo que la IA puede mandar), una validación con listas cerradas
+(servicios, proyectos habilitados) y `confirmar=True` en todo lo que cambia algo. Las dependencias entran como
+funciones "getter" para que nada se conecte al importar (inyección de dependencias) y las pruebas usen dobles.
+
+Para recordarlo: lectura = va solo; escritura = pasa por tu ✅.
+"""
+import os
+from typing import Callable, Dict, List, Optional
+
+from bot.core.agente import Herramienta
+from bot.core.servidor import SERVICIOS, formatear_estado, formatear_parte
+
+SIN_ARGS = {"type": "object", "properties": {}}
+
+
+def _obj(props: Dict[str, dict], requeridos: List[str]) -> dict:
+    return {"type": "object", "properties": props, "required": requeridos}
+
+
+def _servicio_valido(args: dict) -> Optional[str]:
+    s = args.get("servicio")
+    if s not in SERVICIOS:
+        return f"servicio «{s}» no existe. Opciones: {', '.join(SERVICIOS)}"
+    return None
+
+
+def _archivo_valido(args: dict) -> Optional[str]:
+    a = str(args.get("archivo") or "").strip()
+    if not a or ".." in a or "/" in a or "\\" in a:
+        return "falta el nombre del archivo de la bandeja (usa bandeja_publicaciones para verlo)"
+    return None
+
+
+def texto_gasto_ia(resumen: dict) -> str:
+    """Gasto de IA por negocio según el servidor. Dato ausente = se dice, nunca 0 (REGLAS_ECOSISTEMA regla 20)."""
+    if not resumen.get("ok"):
+        return f"No pude leer el gasto de IA del servidor: {resumen.get('error', '?')}"
+    ia = resumen.get("ia")
+    if not ia:
+        return "El servidor no trajo datos de gasto de IA (no hay registro, no significa que sea 0)."
+    lineas = ["Gasto de IA de los bots (US$, según el registro del servidor):"]
+    tot_ayer = tot_mes = 0.0
+    for x in ia:
+        ayer, mes = x.get("ayer_usd"), x.get("mes_usd")
+        tot_ayer += float(ayer or 0)
+        tot_mes += float(mes or 0)
+        f = lambda v: "sin dato" if v is None else f"{float(v):.2f}"
+        lineas.append(f"- {x.get('negocio', '?')}: ayer {f(ayer)} · en el mes {f(mes)}")
+    lineas.append(f"Total: ayer {tot_ayer:.2f} · en el mes {tot_mes:.2f}")
+    lineas.append("Ojo: es lo que gastan los bots del servidor. Lo que Jarvis gasta en su propia IA no está aquí.")
+    return "\n".join(lineas)
+
+
+def texto_bandeja(d: dict) -> str:
+    if not d.get("ok"):
+        return f"No pude leer la bandeja: {d.get('error', '?')}"
+    pend = d.get("pendientes") or []
+    if not pend:
+        return "La bandeja de publicaciones está vacía."
+    lineas = [f"{len(pend)} publicación(es) esperando:"]
+    for p in pend[:10]:
+        archivo = p.get("archivo") or p.get("file") or "?"
+        redes = ",".join(p.get("redes") or []) or "instagram,facebook,linkedin"
+        texto = (p.get("texto") or p.get("caption") or "(sin texto)").replace("\n", " ")[:200]
+        lineas.append(f"- archivo={archivo} · redes={redes} · texto: {texto}")
+    return "\n".join(lineas)
+
+
+def cola_prendida() -> bool:
+    """La cola que programa sola solo corre con HERMES_COLA=1 (bot.py). Apagada, el issue queda anotado y nada más."""
+    return os.environ.get("HERMES_COLA", "0") == "1"
+
+
+def crear_herramientas(servidor: Callable, cola: Callable, registro: Callable, manager: Callable,
+                       estado_pc: Callable[[], str], crear_issue: Callable,
+                       cola_activa: Callable[[], bool] = cola_prendida) -> List[Herramienta]:
+    """`servidor`, `cola`, `registro`, `manager`: funciones que devuelven el objeto (se llaman al usar la herramienta).
+    `estado_pc()`: texto de /estado. `crear_issue(proyecto, pedido)`: crea el issue con hermes:listo.
+    `cola_activa()`: si la cola de desarrollo está prendida en este PC."""
+
+    def habilitados() -> List[str]:
+        return [p.nombre for p in registro().proyectos if p.habilitado and p.repo]
+
+    def _pedido_valido(args: dict) -> Optional[str]:
+        if args.get("proyecto") not in habilitados():
+            return f"proyecto «{args.get('proyecto')}» no habilitado. Opciones: {', '.join(habilitados()) or 'ninguno'}"
+        if len(str(args.get("pedido") or "").strip()) < 10:
+            return "el pedido es muy corto: escribe qué debe hacer y cómo se sabe que quedó bien"
+        return None
+
+    def _pedir_cambio(args: dict) -> str:
+        p = registro().obtener(args["proyecto"])
+        enlace = crear_issue(p, args["pedido"])
+        texto = f"📝 Anotado en {p.nombre}: {enlace}\n"
+        if not cola_activa():
+            return texto + ("⚠️ La cola de desarrollo está apagada en tu PC (HERMES_COLA=0), así que nadie lo va a "
+                            "programar todavía. Préndela con HERMES_COLA=1 y reinicia Jarvis.")
+        freno = cola().freno()
+        if freno:
+            return texto + f"⏸️ La cola está frenada: {freno}. Con /reanudar sigue."
+        return texto + ("🛠️ La cola lo toma en la próxima vuelta: el agente lo programa, corre las pruebas, abre el PR "
+                        "y te escribo aquí para que lo pruebes con ✅ Funciona / ❌ No funciona.")
+
+    def _publicar(args: dict) -> str:
+        r = servidor().publicar(args["archivo"])
+        if r.get("ok"):
+            redes = ", ".join((r.get("resultados") or {}).keys())
+            return f"✅ {args['archivo']} publicado" + (f" en {redes}." if redes else ".")
+        return f"⚠️ {args['archivo']} no se publicó del todo (sigue en la bandeja): {r.get('error') or r.get('resultados')}"
+
+    def _proyectos(_args: dict) -> str:
+        reg = registro()
+        return "\n".join(f"- {p.nombre} ({p.repo or 'sin repo'}): {'habilitado' if p.habilitado else 'apagado'}"
+                         for p in reg.proyectos) or "No hay proyectos en projects.yaml."
+
+    def _logs(args: dict) -> str:
+        ok, out = servidor().logs(args["servicio"], int(args.get("lineas") or 30))
+        return (out or "(sin líneas)")[-3500:] if ok else f"No pude leer los registros: {out}"
+
+    def _ok(r: dict, bien: str) -> str:
+        return bien if r.get("ok") else f"❌ No se pudo: {r.get('error')}"
+
+    from bot.core.jobs import resumen_trabajos
+
+    servicio_param = {"servicio": {"type": "string", "enum": SERVICIOS,
+                                   "description": "bri = bot de Bri Pilates, heladeria = bot Mundo Helados, "
+                                                  "django = web de pedidos, leo = Leo Financiero, "
+                                                  "evolution = WhatsApp, lion-api = Lion Platform"}}
+
+    return [
+        # ---- lectura: van solas ------------------------------------------------------------------------------
+        Herramienta("estado_servidor",
+                    "Cómo están ahora los bots del servidor de Oracle (Mundo Helados, Bri Pilates, Leo...), los "
+                    "WhatsApp conectados en Evolution, la RAM y el disco.",
+                    lambda a: formatear_estado(servidor().estado())),
+        Herramienta("resumen_del_dia",
+                    "Parte de las últimas 24 h: chats por bot, cuántos clientes con interés alto (posibles "
+                    "ventas), frenos bot contra bot, estados publicados, gasto de IA y salud del servidor.",
+                    lambda a: formatear_parte(servidor().estado(), servidor().resumen())),
+        Herramienta("gasto_ia",
+                    "Cuánto han gastado en IA los bots del servidor, ayer y en el mes, por negocio (US$).",
+                    lambda a: texto_gasto_ia(servidor().resumen())),
+        Herramienta("ver_logs", "Últimas líneas del registro de un servicio del servidor, para ver por qué falla.",
+                    _logs, _obj({**servicio_param, "lineas": {"type": "integer", "minimum": 5, "maximum": 80}},
+                                ["servicio"]),
+                    validar=_servicio_valido),
+        Herramienta("estado_pc", "Estado del PC de Johan: apps de PM2, puertos, CI de GitHub y trabajos de Hermes.",
+                    lambda a: estado_pc()),
+        Herramienta("ver_cola", "Issues en la cola de desarrollo (hermes:listo) y si la cola está activa o en pausa.",
+                    lambda a: cola().resumen()),
+        Herramienta("ver_trabajos", "Trabajos de programación del agente: el que corre y los últimos 10.",
+                    lambda a: resumen_trabajos(manager())),
+        Herramienta("listar_proyectos", "Proyectos que Jarvis conoce y si está habilitado para trabajar en ellos.",
+                    _proyectos),
+        Herramienta("bandeja_publicaciones",
+                    "Fotos y videos listos para publicar en redes (bandeja de AgentVents), con su texto.",
+                    lambda a: texto_bandeja(servidor().publicaciones())),
+        Herramienta("revisar_competencia",
+                    "Revisa la competencia en YouTube (tarda 1 o 2 minutos). Solo si Johan lo pide.",
+                    lambda a: servidor().competencia().get("texto") or "La revisión no trajo resultados."),
+
+        # ---- escritura: siempre con el botón ✅ de Johan --------------------------------------------------------
+        Herramienta("reiniciar_servicio", "Reinicia un servicio del servidor (se corta unos segundos).",
+                    lambda a: _ok(servidor().reiniciar(a["servicio"]), f"✅ {a['servicio']} reiniciado."),
+                    _obj(servicio_param, ["servicio"]), confirmar=True, validar=_servicio_valido,
+                    pregunta=lambda a: f"¿Reinicio {a['servicio']}? Se corta unos segundos."),
+        Herramienta("actualizar_servidor",
+                    "Actualiza ya los bots del servidor con lo último que pasó las pruebas de GitHub.",
+                    lambda a: (lambda r: ("✅ " if r[0] else "❌ ") + (r[1] or "")[-1500:])(servidor().actualizar()),
+                    confirmar=True,
+                    pregunta=lambda a: "¿Actualizo ya los bots del servidor? Si un cliente está a mitad de pedido, "
+                                       "mejor espera."),
+        Herramienta("publicar_post", "Publica en redes una pieza de la bandeja (queda pública).", _publicar,
+                    _obj({"archivo": {"type": "string", "description": "nombre exacto que da bandeja_publicaciones"}},
+                         ["archivo"]),
+                    confirmar=True, validar=_archivo_valido,
+                    pregunta=lambda a: f"¿Publico {a['archivo']} en redes? Queda público."),
+        Herramienta("descartar_post", "Saca una pieza de la bandeja de publicaciones sin publicarla.",
+                    lambda a: _ok(servidor().descartar(a["archivo"]), f"🗑️ {a['archivo']} descartado."),
+                    _obj({"archivo": {"type": "string"}}, ["archivo"]),
+                    confirmar=True, validar=_archivo_valido,
+                    pregunta=lambda a: f"¿Descarto {a['archivo']} de la bandeja?"),
+        Herramienta("pedir_cambio",
+                    "Encarga un cambio de código a un proyecto: crea un issue que la cola de desarrollo trabaja "
+                    "sola y luego le pide a Johan que lo pruebe. Escribe el pedido claro, con cómo saber que quedó.",
+                    _pedir_cambio,
+                    _obj({"proyecto": {"type": "string", "description": "nombre en projects.yaml (usa listar_proyectos)"},
+                          "pedido": {"type": "string"}}, ["proyecto", "pedido"]),
+                    confirmar=True, validar=_pedido_valido,
+                    pregunta=lambda a: f"¿Encargo este cambio en {a['proyecto']}?\n«{str(a['pedido'])[:600]}»"),
+    ]

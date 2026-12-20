@@ -12,6 +12,8 @@ nm = NotificationManager()
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "⚡ *Jarvis León Activo*\n\n"
+        "💬 *Háblame normal:* «¿cómo va el bot de Bri?», «¿cuánto va el gasto de IA?», "
+        "«publica el video de hoy». Lo que cambia algo te lo confirmo con un botón. `/olvidar` borra la charla.\n\n"
         "📋 *Comandos Disponibles:*\n\n"
         "*Ejecución:*\n"
         "• `/run [proyecto] [tarea]` - Ejecutar tarea con el agente (en segundo plano)\n"
