@@ -203,6 +203,8 @@ def crear_herramientas(servidor: Callable, cola: Callable, registro: Callable, m
 
     def _publicar(args: dict) -> str:
         r = servidor().publicar(args["archivo"])
+        if r.get("ok") and r.get("mensaje"):
+            return str(r["mensaje"])  # lote del salón de pruebas: queda aprobado y AgentVents lo sube después
         if r.get("ok"):
             redes = ", ".join((r.get("resultados") or {}).keys())
             return f"✅ {args['archivo']} publicado" + (f" en {redes}." if redes else ".")
