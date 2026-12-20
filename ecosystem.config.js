@@ -6,7 +6,8 @@ module.exports = {
     {
       name: 'hermes',
       script: 'bot.py',
-      interpreter: process.platform === 'win32' ? 'python' : 'python3',
+      // En Oracle el instalador pone HERMES_PYTHON con el Python del entorno virtual (~/hermes-telegram-bot/.venv).
+      interpreter: process.env.HERMES_PYTHON || (process.platform === 'win32' ? 'python' : 'python3'),
       cwd: __dirname,
       autorestart: true,
       min_uptime: '30s',
@@ -16,7 +17,7 @@ module.exports = {
       max_memory_restart: '400M',
       time: true,
       // En Windows, PM2 le da a Python una consola cp1252: los emojis de print() lo tumbaban (23 oct 2026).
-      env: { PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' },
+      env: { PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8', TZ: 'America/Bogota' },
     },
   ],
 };

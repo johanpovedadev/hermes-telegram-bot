@@ -20,3 +20,21 @@ suelta a la IA, sin acceso a nada.
 Con el agente, una herramienta nueva se agrega una vez y la IA decide cuándo usarla.
 
 **Pendiente:** notas de voz, `/vincular` y `/run` como herramientas, y llevar la cuenta de lo que gasta la IA del propio Jarvis.
+
+## ADR-002: Jarvis corre en el servidor de Oracle, sin SSH (20 dic 2026)
+
+**Origen:** Johan pidió "sube todo lo de Jarvis" a Oracle, para que le conteste con el PC apagado y le diga "¿cómo está
+hoy Bri?" con un reporte validado. Hasta ese día Jarvis corría en el PC y entraba al servidor por SSH.
+
+**Decisión:**
+1. Mismo código en los dos lados. `HERMES_ORACLE_LOCAL=1` cambia solo el transporte: `bash lion-ctl.sh <orden>` en vez
+   de `ssh ... lion-ctl.sh <orden>`. La lista blanca y la validación de caracteres no cambian.
+2. Instalación como Leo: un `.bat` de doble clic en el PC que sube las llaves, prepara el servidor, apaga el del PC y
+   prende el de Oracle, con vuelta atrás si falla. PM2 con el mismo `ecosystem.config.js` (intérprete del venv por
+   `HERMES_PYTHON`).
+3. Telegram no deja dos lectores con la misma llave: el instalador apaga el del PC antes de prender el de Oracle, y si
+   aun así hay dos, Jarvis avisa (error `Conflict`) una vez por hora con cómo apagar el del PC.
+4. La cola de desarrollo se queda en el PC (necesita los repos y el agente que programa).
+
+**Pendiente:** la agenda del día de Bri (falta una orden en `lion-ctl.sh`), `gh` con sesión en el servidor para
+`pedir_cambio`, y que `auto_actualizar.sh` también actualice a Jarvis.

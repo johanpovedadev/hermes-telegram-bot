@@ -17,8 +17,13 @@ def test_bot_py_importa_y_registra_todos_los_comandos(monkeypatch):
     registrados = []
 
     class FakeApp:
+        errores = []
+
         def add_handler(self, h, group=0):
             registrados.append(h)
+
+        def add_error_handler(self, h):
+            self.errores.append(h)
 
         def run_polling(self):
             pass

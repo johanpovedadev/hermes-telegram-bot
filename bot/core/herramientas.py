@@ -73,6 +73,94 @@ def texto_bandeja(d: dict) -> str:
     return "\n".join(lineas)
 
 
+# Bots que Jarvis sabe revisar a fondo (20 dic 2026, Johan: "¿cómo está hoy Bri?" → que lo valide y mande reporte).
+# contenedor/pm2: cómo se llama donde corre; servicio: nombre en lion-ctl.sh; whatsapp: inicio de su instancia de
+# Evolution; resumen: cómo aparece en el parte del día (Lion Platform).
+BOTS = {
+    "bri": {"nombre": "Bri Pilates", "contenedor": "bri-bot", "servicio": "bri", "whatsapp": "bri", "resumen": "bri"},
+    "heladeria": {"nombre": "Mundo Helados", "contenedor": "heladeria-bot", "servicio": "heladeria",
+                  "whatsapp": "helad", "resumen": "helad"},
+    "leo": {"nombre": "Leo Financiero", "pm2": "bot-finance-telegram", "servicio": "leo", "resumen": "leo"},
+    "escucha-313": {"nombre": "Escucha del 313", "contenedor": "escucha-313", "servicio": "escucha-313",
+                    "whatsapp": "johan313"},
+}
+PALABRAS_ERROR = ("error", "exception", "traceback", "❌", "fatal", "unhandled")
+
+
+def reporte_bot(srv, clave: str) -> str:
+    """Revisa un bot con datos reales y arma el reporte: si está prendido, si su WhatsApp está conectado, qué pasó en
+    las últimas 24 h y si hay errores en su registro. Cada parte que no se pueda leer se dice, no se adivina."""
+    b = BOTS[clave]
+    lineas = [f"Reporte de {b['nombre']}:"]
+    problemas = 0
+
+    estado = srv.estado()
+    if not estado.get("ok"):
+        lineas.append(f"- Servidor: no pude leerlo ({estado.get('error', '?')})")
+        problemas += 1
+    else:
+        if b.get("contenedor"):
+            c = next((x for x in estado.get("contenedores", []) if b["contenedor"] in x.get("nombre", "")), None)
+            if c is None:
+                lineas.append("- Programa: no aparece en el servidor")
+                problemas += 1
+            else:
+                ok = c.get("estado") == "running"
+                problemas += 0 if ok else 1
+                extra = f", {c['reinicios']} reinicios" if c.get("reinicios") else ""
+                ram = f", RAM {c['ram']}" if c.get("ram") else ""
+                lineas.append(f"- Programa: {'🟢 prendido' if ok else '🔴 ' + str(c.get('estado'))}{extra}{ram}")
+        if b.get("pm2"):
+            p = next((x for x in estado.get("pm2", []) if x.get("nombre") == b["pm2"]), None)
+            if p is None:
+                lineas.append("- Programa: no aparece en PM2 del servidor")
+                problemas += 1
+            else:
+                ok = p.get("estado") == "online"
+                problemas += 0 if ok else 1
+                lineas.append(f"- Programa: {'🟢 prendido' if ok else '🔴 ' + str(p.get('estado'))}"
+                              + (f", {p['reinicios']} reinicios" if p.get("reinicios") else ""))
+        if b.get("whatsapp"):
+            w = [x for x in estado.get("whatsapp", []) if str(x.get("instancia", "")).lower().startswith(b["whatsapp"])]
+            if not w:
+                lineas.append("- WhatsApp: no encontré su número en Evolution")
+            for x in w:
+                ok = x.get("estado") == "open"
+                problemas += 0 if ok else 1
+                num = f" …{x['numero']}" if x.get("numero") else ""
+                lineas.append(f"- WhatsApp {x.get('instancia')}{num}: {'🟢 conectado' if ok else '🔴 DESCONECTADO (se arregla con /vincular ' + str(x.get('instancia')) + ')'}")
+
+    if b.get("resumen"):
+        r = srv.resumen()
+        if not r.get("ok"):
+            lineas.append(f"- Últimas 24 h: no pude leer el resumen ({r.get('error', '?')})")
+        else:
+            fila = next((x for x in r.get("bots", []) if b["resumen"] in str(x.get("bot", "")).lower()), None)
+            if fila is None:
+                lineas.append("- Últimas 24 h: no está en el resumen de Lion Platform")
+            elif fila.get("error"):
+                lineas.append(f"- Últimas 24 h: {fila['error']}")
+            else:
+                alto = f", {fila['interes_alto']} con interés alto 🔥" if fila.get("interes_alto") else ""
+                lineas.append(f"- Últimas 24 h: {fila.get('chats_24h', 0)} chats{alto}")
+
+    ok, out = srv.logs(b["servicio"], 80)
+    if not ok:
+        lineas.append(f"- Registro: no pude leerlo ({out})")
+    else:
+        errores = [l for l in (out or "").splitlines() if any(p in l.lower() for p in PALABRAS_ERROR)]
+        if errores:
+            problemas += 1
+            lineas.append(f"- Registro: ⚠️ {len(errores)} línea(s) con error en las últimas 80. La última: {errores[-1][-200:]}")
+        else:
+            lineas.append("- Registro: sin errores en las últimas 80 líneas")
+
+    if clave == "bri":
+        lineas.append("- Agenda de hoy: todavía no la puedo leer desde el servidor (falta esa orden en lion-ctl.sh)")
+    lineas.insert(1, "✅ Todo bien" if problemas == 0 else f"⚠️ {problemas} cosa(s) para revisar")
+    return "\n".join(lineas)
+
+
 def cola_prendida() -> bool:
     """La cola que programa sola solo corre con HERMES_COLA=1 (bot.py). Apagada, el issue queda anotado y nada más."""
     return os.environ.get("HERMES_COLA", "0") == "1"
@@ -170,6 +258,15 @@ def crear_herramientas(servidor: Callable, cola: Callable, registro: Callable, m
 
     return [
         # ---- lectura: van solas ------------------------------------------------------------------------------
+        Herramienta("revisar_bot",
+                    "Revisa a fondo UN bot y arma su reporte: si está prendido, su WhatsApp, chats e interés alto "
+                    "de las últimas 24 h y errores del registro. Úsala para «¿cómo está Bri?», «¿cómo va la "
+                    "heladería?», «¿Leo está bien?».",
+                    lambda a: reporte_bot(servidor(), a["bot"]),
+                    _obj({"bot": {"type": "string", "enum": list(BOTS),
+                                  "description": "bri = Bri Pilates, heladeria = Mundo Helados, leo = Leo Financiero, "
+                                                 "escucha-313 = escucha del WhatsApp 313"}}, ["bot"]),
+                    validar=lambda a: None if a.get("bot") in BOTS else f"bot «{a.get('bot')}» no existe. Opciones: {', '.join(BOTS)}"),
         Herramienta("estado_servidor",
                     "Cómo están ahora los bots del servidor de Oracle (Mundo Helados, Bri Pilates, Leo...), los "
                     "WhatsApp conectados en Evolution, la RAM y el disco.",

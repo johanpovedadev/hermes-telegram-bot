@@ -10,6 +10,10 @@ Jarvis tiene el control remoto, pero el control solo trae los botones que el ser
 Config (.env de LionTelegram):
   HERMES_ORACLE_HOST = ubuntu@<ip>          (o se lee ORACLE_IP de lion-platform-api/.env.oracle)
   HERMES_ORACLE_KEY  = ruta de la llave     (por defecto Documents/empanadas/.oracle/oracle_lion)
+
+Jarvis DENTRO de Oracle (20 dic 2026): con HERMES_ORACLE_LOCAL=1 no usa SSH, llama a lion-ctl.sh en la misma máquina
+(HERMES_LION_CTL, por defecto ~/lion-stack/saas-bot/deploy/oracle/lion-ctl.sh). Misma lista blanca, mismas órdenes.
+En fácil: antes llamaba por teléfono a la casa; ahora vive en la casa y toca la puerta del cuarto.
 """
 import json
 import os
@@ -21,6 +25,16 @@ from typing import Callable, Dict, List, Optional, Tuple
 from bot.core.config import DOCUMENTS_PATH
 
 CTL = "bash ~/lion-stack/saas-bot/deploy/oracle/lion-ctl.sh"
+CTL_LOCAL_POR_DEFECTO = "~/lion-stack/saas-bot/deploy/oracle/lion-ctl.sh"
+
+
+def modo_local() -> bool:
+    """True cuando Jarvis corre en el mismo servidor de Oracle (lo pone el instalador)."""
+    return os.environ.get("HERMES_ORACLE_LOCAL", "0") == "1"
+
+
+def ctl_local() -> str:
+    return os.path.expanduser(os.environ.get("HERMES_LION_CTL", "") or CTL_LOCAL_POR_DEFECTO)
 SERVICIOS = ["heladeria", "django", "bri", "escucha-bri", "escucha-313", "evolution", "lion-api", "caddy", "postgres", "leo"]
 NOMBRES = {
     "heladeria-bot": "Bot Mundo Helados", "heladeria-django": "Web/pedidos Mundo Helados", "bri-bot": "Bot Bri Pilates",
@@ -79,29 +93,42 @@ def ssh_runner(argv: List[str], timeout: float) -> Tuple[int, str, str]:
 
 
 class Servidor:
-    def __init__(self, run: Runner = ssh_runner, host: Optional[str] = None, llave: Optional[str] = None):
+    def __init__(self, run: Runner = ssh_runner, host: Optional[str] = None, llave: Optional[str] = None,
+                 local: Optional[bool] = None, ctl: Optional[str] = None):
         self.run = run
-        self.host = host if host is not None else destino()
-        self.llave = llave if llave is not None else _llave()
+        self.local = modo_local() if local is None else local
+        self.ctl = ctl if ctl is not None else ctl_local()
+        if self.local:  # en el servidor no hay SSH ni llave: se llama a lion-ctl.sh directo
+            self.host, self.llave = host or "", llave or ""
+        else:
+            self.host = host if host is not None else destino()
+            self.llave = llave if llave is not None else _llave()
 
     @property
     def configurado(self) -> bool:
+        if self.local:
+            return os.path.isfile(self.ctl)
         return bool(self.host and self.llave)
 
     def _ctl(self, args: List[str], timeout: float = 60) -> Tuple[bool, str]:
         if not self.configurado:
+            if self.local:
+                return False, f"No encuentro lion-ctl.sh en {self.ctl} (HERMES_LION_CTL)."
             return False, "Falta configurar el servidor (HERMES_ORACLE_HOST / llave de Oracle)."
         for a in args:  # nada raro viaja al servidor: letras, números, guiones, punto y coma (sin "..")
             if not a or ".." in a or not all(c.isalnum() or c in "-_.," for c in a):
                 return False, "Orden con caracteres no permitidos."
-        cmd = ["ssh", "-i", self.llave, "-o", "BatchMode=yes", "-o", "ConnectTimeout=20",
-               "-o", "StrictHostKeyChecking=accept-new", self.host, " ".join([CTL, *args])]
+        if self.local:
+            cmd = ["bash", self.ctl, *args]
+        else:
+            cmd = ["ssh", "-i", self.llave, "-o", "BatchMode=yes", "-o", "ConnectTimeout=20",
+                   "-o", "StrictHostKeyChecking=accept-new", self.host, " ".join([CTL, *args])]
         try:
             code, out, err = self.run(cmd, timeout)
         except subprocess.TimeoutExpired:
             return False, "El servidor no respondió a tiempo."
         except FileNotFoundError:
-            return False, "No encontré ssh en este equipo."
+            return False, "No encontré bash en este equipo." if self.local else "No encontré ssh en este equipo."
         if code != 0 and not out.strip():
             return False, f"El servidor respondió con error: {(err or '').strip()[:200]}"
         return True, out
