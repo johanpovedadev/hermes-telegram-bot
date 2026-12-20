@@ -243,6 +243,11 @@ class TestCaja:
         assert "Queda público" in h.texto_pregunta({"archivo": "video-19.mp4"})
         assert "publicado en facebook" in h.ejecutar({"archivo": "video-19.mp4"}) and srv.publicados == ["video-19.mp4"]
 
+    def test_publicar_lote_del_salon_dice_lo_que_responde_agentvents(self):
+        srv = ServidorFalso()
+        srv.publicar = lambda archivo: {"ok": True, "lote": 7, "mensaje": "✅ Lote #7 aprobado: el salón sube las 6 versiones"}
+        assert caja(srv)["publicar_post"].ejecutar({"archivo": "salon-7-1-vector-original.mp4"}).startswith("✅ Lote #7 aprobado")
+
     def test_bandeja_muestra_archivo_y_texto(self):
         assert "archivo=video-19.mp4" in caja()["bandeja_publicaciones"].ejecutar({})
 

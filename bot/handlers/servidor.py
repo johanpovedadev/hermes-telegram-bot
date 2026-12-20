@@ -154,6 +154,15 @@ async def cmd_publicar(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(f"📝 {archivo}\nRedes: {redes}\n\n{texto}", reply_markup=botones)
 
 
+def texto_publicado(archivo: str, r: dict) -> str:
+    """Qué decir cuando AgentVents respondió bien. Un lote del salón de pruebas no se publica en el momento: queda
+    aprobado y AgentVents manda su propio mensaje ("lo subo en 15 minutos"). Si no, lo de siempre."""
+    if r.get("mensaje"):
+        return str(r["mensaje"])
+    redes = ", ".join((r.get("resultados") or {}).keys())
+    return f"✅ {archivo} publicado" + (f" en {redes}." if redes else ".")
+
+
 async def cb_publicar(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
     accion, archivo = q.data.split(":", 1)
@@ -161,14 +170,15 @@ async def cb_publicar(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if accion == "pub_no":
         r = await asyncio.to_thread(srv.descartar, archivo)
         await q.answer("Descartado")
-        await q.edit_message_text(f"🗑️ {archivo} descartado." if r.get("ok") else f"❌ No pude descartar: {r.get('error')}")
+        # Un lote del salón de pruebas se descarta entero y AgentVents manda el mensaje (ADR-028 de AgentVents).
+        bien = r.get("mensaje") or f"🗑️ {archivo} descartado."
+        await q.edit_message_text(bien if r.get("ok") else f"❌ No pude descartar: {r.get('error')}")
         return
     await q.answer("Publicando…")
     await q.edit_message_text(f"🚀 Publicando {archivo}…")
     r = await asyncio.to_thread(srv.publicar, archivo)
     if r.get("ok"):
-        redes = ", ".join((r.get("resultados") or {}).keys())
-        await q.edit_message_text(f"✅ {archivo} publicado" + (f" en {redes}." if redes else "."))
+        await q.edit_message_text(texto_publicado(archivo, r))
     else:
         res = r.get("resultados") or {}
         detalle = r.get("error") or " · ".join(f"{k} {'✅' if v.get('success') else '❌ ' + str(v.get('error'))}" for k, v in res.items()) or "?"
