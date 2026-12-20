@@ -44,9 +44,18 @@ encargar un cambio) solo salen como propuesta con botones ✅ Sí / ❌ No y ven
 | `estado_pc` | PM2, puertos, CI y trabajos del PC | No |
 | `ver_cola` · `ver_trabajos` · `listar_proyectos` | Cola de issues, trabajos del agente, proyectos | No |
 | `bandeja_publicaciones` · `revisar_competencia` | Videos por publicar; competencia en YouTube | No |
+| `ideas_de_video` | Qué videos hacer: ganchos y modelos que funcionaron, ganchos validados de la competencia, qué no repetir (Lion Platform) | No |
+| `desempeno_videos` | Cómo van tus videos: vistas y nota (bueno, normal, malo) contra lo normal de su red | No |
+| `anotar_video` | Anota en el CRM a quién modelaste un video y su gancho | **Sí** |
 | `reiniciar_servicio` · `actualizar_servidor` | Reinicia un servicio; actualiza los bots | **Sí** |
 | `publicar_post` · `descartar_post` | Publica (queda público) o saca un video de la bandeja | **Sí** |
 | `pedir_cambio` | Crea el issue `hermes:listo` para que la cola lo programe | **Sí** |
+
+**Tus videos en Lion Platform (dic 2026).** Las tres herramientas de video le preguntan al CRM por internet con la llave
+de tareas automáticas, sin iniciar sesión (`bot/core/lion_platform.py`). Por defecto usa
+`https://149-130-188-163.sslip.io` y lee la llave de `Documents/empanadas/.oracle/lion_token_tareas.txt`; se cambia con
+`LION_PLATFORM_URL`, `LION_AUTOMATION_TOKEN` o `LION_TOKEN_FILE`. Necesita Lion Platform con el PR "desempeño de videos"
+(`/content-posts/ideas` y `/performance`); si falta, Jarvis dice que hay que actualizar Lion Platform.
 
 - **Pedir cambios de código desde Telegram:** «quiero que el bot de Bri recuerde la clase un día antes». Jarvis te
   dice qué entendió y en qué proyecto, y te propone el issue con ✅/❌. Con ✅ queda el issue `hermes:listo`; la cola

@@ -14,6 +14,7 @@ import os
 from typing import Callable, Dict, List, Optional
 
 from bot.core.agente import Herramienta
+from bot.core.lion_platform import texto_desempeno, texto_ideas
 from bot.core.servidor import SERVICIOS, formatear_estado, formatear_parte
 
 SIN_ARGS = {"type": "object", "properties": {}}
@@ -79,10 +80,15 @@ def cola_prendida() -> bool:
 
 def crear_herramientas(servidor: Callable, cola: Callable, registro: Callable, manager: Callable,
                        estado_pc: Callable[[], str], crear_issue: Callable,
-                       cola_activa: Callable[[], bool] = cola_prendida) -> List[Herramienta]:
+                       cola_activa: Callable[[], bool] = cola_prendida,
+                       lion: Optional[Callable] = None) -> List[Herramienta]:
     """`servidor`, `cola`, `registro`, `manager`: funciones que devuelven el objeto (se llaman al usar la herramienta).
     `estado_pc()`: texto de /estado. `crear_issue(proyecto, pedido)`: crea el issue con hermes:listo.
-    `cola_activa()`: si la cola de desarrollo está prendida en este PC."""
+    `cola_activa()`: si la cola de desarrollo está prendida en este PC.
+    `lion()`: el cliente de Lion Platform (videos, ideas); por defecto el real."""
+    if lion is None:
+        from bot.core.lion_platform import get_lion
+        lion = get_lion
 
     def habilitados() -> List[str]:
         return [p.nombre for p in registro().proyectos if p.habilitado and p.repo]
@@ -128,6 +134,35 @@ def crear_herramientas(servidor: Callable, cola: Callable, registro: Callable, m
 
     from bot.core.jobs import resumen_trabajos
 
+    def _video_valido(args: dict) -> Optional[str]:
+        pid = str(args.get("id") or "").strip()
+        if not pid.isdigit():
+            return "falta el id del video (usa desempeno_videos para verlo)"
+        modelo, gancho = args.get("modelo"), args.get("gancho")
+        if modelo is None and gancho is None:
+            return "di a quién modelaste el video, el gancho, o los dos"
+        if modelo is not None and len(str(modelo)) > 120:
+            return "el nombre de a quién modelaste es muy largo (máx. 120 letras)"
+        if gancho is not None and len(str(gancho)) > 300:
+            return "el gancho es muy largo (máx. 300 letras)"
+        return None
+
+    def _anotar(args: dict) -> str:
+        r = lion().anotar_video(str(args["id"]).strip(), args.get("modelo"), args.get("gancho"))
+        if not r.get("ok"):
+            return f"❌ No pude anotar el video: {r.get('error')}"
+        d = r.get("datos") or {}
+        return (f"✅ Anotado en el video «{d.get('topic', args['id'])}»: modelado de {d.get('modelCreator') or '—'}, "
+                f"gancho «{d.get('hookText') or '—'}».")
+
+    def _pregunta_anotar(args: dict) -> str:
+        partes = []
+        if args.get("modelo") is not None:
+            partes.append(f"modelado de «{args['modelo']}»")
+        if args.get("gancho") is not None:
+            partes.append(f"gancho «{args['gancho']}»")
+        return f"¿Anoto en el video {args.get('id')} del CRM: {' y '.join(partes)}?"
+
     servicio_param = {"servicio": {"type": "string", "enum": SERVICIOS,
                                    "description": "bri = bot de Bri Pilates, heladeria = bot Mundo Helados, "
                                                   "django = web de pedidos, leo = Leo Financiero, "
@@ -161,6 +196,15 @@ def crear_herramientas(servidor: Callable, cola: Callable, registro: Callable, m
         Herramienta("bandeja_publicaciones",
                     "Fotos y videos listos para publicar en redes (bandeja de AgentVents), con su texto.",
                     lambda a: texto_bandeja(servidor().publicaciones())),
+        Herramienta("ideas_de_video",
+                    "Qué videos conviene hacer: ganchos y modelos que ya funcionaron en los videos de Johan, ganchos "
+                    "validados de la competencia que aún no usa y qué no repetir. Úsala cuando pregunte qué videos "
+                    "hacer, qué gancho usar o a quién modelar.",
+                    lambda a: texto_ideas(lion().ideas())),
+        Herramienta("desempeno_videos",
+                    "Cómo van los videos publicados: vistas, nota (bueno, normal, malo) contra lo normal de su red, a "
+                    "quién se modeló y el gancho. Trae el id de cada video para anotarlo.",
+                    lambda a: texto_desempeno(lion().desempeno())),
         Herramienta("revisar_competencia",
                     "Revisa la competencia en YouTube (tarda 1 o 2 minutos). Solo si Johan lo pide.",
                     lambda a: servidor().competencia().get("texto") or "La revisión no trajo resultados."),
@@ -186,6 +230,15 @@ def crear_herramientas(servidor: Callable, cola: Callable, registro: Callable, m
                     _obj({"archivo": {"type": "string"}}, ["archivo"]),
                     confirmar=True, validar=_archivo_valido,
                     pregunta=lambda a: f"¿Descarto {a['archivo']} de la bandeja?"),
+        Herramienta("anotar_video",
+                    "Anota en un video del CRM a quién lo modeló Johan (por ejemplo, Vilma Núñez) y/o su gancho (la "
+                    "primera frase). Saca el id con desempeno_videos. Texto vacío borra el dato.",
+                    _anotar,
+                    _obj({"id": {"type": "string", "description": "id del video, de desempeno_videos"},
+                          "modelo": {"type": "string", "description": "a quién se modeló el video"},
+                          "gancho": {"type": "string", "description": "la primera frase o los primeros segundos"}},
+                         ["id"]),
+                    confirmar=True, validar=_video_valido, pregunta=_pregunta_anotar),
         Herramienta("pedir_cambio",
                     "Encarga un cambio de código a un proyecto: crea un issue que la cola de desarrollo trabaja "
                     "sola y luego le pide a Johan que lo pruebe. Escribe el pedido claro, con cómo saber que quedó.",
