@@ -218,3 +218,63 @@ def test_bandeja_y_competencia_por_lion_ctl():
     n = len(ssh.llamadas)
     assert s.publicar("../../.env")["ok"] is False and s.publicar("a;rm")["ok"] is False
     assert len(ssh.llamadas) == n  # lo raro ni sale hacia el servidor
+
+
+# --- Parte del día una sola vez y bots apagados (20 dic 2026) --------------------------------------------------------
+
+
+def test_parte_bot_apagado_a_proposito_no_es_alarma():
+    r = dict(RESUMEN, bots=RESUMEN["bots"] + [{"bot": "Pescadería Bot", "apagado": True}])
+    t = formatear_parte(estado(), r)
+    assert "⏸️ Pescadería Bot: apagado a propósito" in t
+    assert "⚠️ Pescadería" not in t
+
+
+def test_parte_dice_el_codigo_de_la_tarea_que_fallo():
+    malo = estado(pm2=[{"nombre": "agentvents-referentes", "estado": "stopped", "horario": "0 8 * * 0", "salida": 1}])
+    assert "⚠️ AgentVents referentes falló en su última corrida (código 1)" in formatear_parte(malo, RESUMEN)
+
+
+class _SConTurno(Servidor):
+    def __init__(self, turnos, **kw):
+        super().__init__(**kw)
+        self.turnos = list(turnos)
+
+    def turno_parte(self):
+        return self.turnos.pop(0)
+
+    def resumen(self):
+        return RESUMEN
+
+
+def _correr_bucle(srv_, veces):
+    enviados = []
+
+    async def notify(t):
+        enviados.append(t)
+
+    async def dormir(s):
+        pass
+
+    asyncio.run(bucle_parte(srv_, notify, hora="07:00", veces=veces, dormir=dormir))
+    return enviados
+
+
+def test_dos_jarvis_mandan_un_solo_parte():
+    """El primero toma el turno del día; el segundo ve que ya no hay turno y no lo manda."""
+    primero = _SConTurno([{"ok": True, "turno": True}], run=SSHFalso(), host="h", llave="k")
+    segundo = _SConTurno([{"ok": True, "turno": False}], run=SSHFalso(), host="h", llave="k")
+    assert len(_correr_bucle(primero, 1)) == 1
+    assert _correr_bucle(segundo, 1) == []
+
+
+def test_servidor_sin_turnos_igual_manda_el_parte():
+    """lion-ctl viejo ("orden no permitida") o sin conexión: se manda igual, mejor doble que ninguno."""
+    s = _SConTurno([{"ok": False, "error": "orden no permitida"}], run=SSHFalso(), host="h", llave="k")
+    assert len(_correr_bucle(s, 1)) == 1
+
+
+def test_turno_parte_va_por_lion_ctl():
+    ssh = SSHFalso({"ok": True, "turno": True, "dia": "2026-12-20"})
+    assert srv(ssh).turno_parte()["turno"] is True
+    assert ssh.llamadas[-1][-1].endswith("lion-ctl.sh turno-parte")

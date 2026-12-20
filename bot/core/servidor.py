@@ -158,6 +158,10 @@ class Servidor:
     def resumen(self) -> Dict:
         return self._json(["resumen"], 120)
 
+    def turno_parte(self) -> Dict:
+        """¿Le toca a ESTE Jarvis mandar el parte de hoy? (20 dic 2026: llegó dos veces, había dos Jarvis prendidos)."""
+        return self._json(["turno-parte"], 30)
+
     def actualizar(self) -> Tuple[bool, str]:
         return self._ctl(["actualizar"], 300)
 
@@ -282,7 +286,9 @@ def formatear_parte(estado: Dict, resumen: Dict) -> str:
     lineas = ["☀️ Parte del día"]
     if resumen.get("ok"):
         for b in resumen.get("bots", []):
-            if b.get("error"):
+            if b.get("apagado"):  # en bots_apagados.txt del servidor: no es alarma (20 dic 2026, Pescadería)
+                lineas.append(f"⏸️ {b['bot']}: apagado a propósito")
+            elif b.get("error"):
                 lineas.append(f"⚠️ {b['bot']}: {b['error']}")
             else:
                 alto = f" · {b['interes_alto']} con interés alto 🔥" if b.get("interes_alto") else ""
@@ -309,7 +315,7 @@ def formatear_parte(estado: Dict, resumen: Dict) -> str:
         for w in wa_off:
             lineas.append(f"📵 WhatsApp {w.get('instancia')} desconectado: /vincular {w.get('instancia')}")
         for p in fallas:
-            lineas.append(f"⚠️ {_amigable(p.get('nombre', '?'))} falló en su última corrida")
+            lineas.append(f"⚠️ {_amigable(p.get('nombre', '?'))} falló en su última corrida (código {p.get('salida')})")
         v = estado.get("version") or {}
         if v.get("saas_bot"):
             lineas.append(f"🧩 Versión de los bots: {v['saas_bot']}" + (" (esperando que un cliente termine su pedido para actualizar)" if v.get("esperando_pedido") else ""))
@@ -339,6 +345,12 @@ async def bucle_parte(servidor: "Servidor", notify, hora: Optional[str] = None, 
     while veces is None or n < veces:
         await dormir(segundos_hasta(hora))
         try:
+            # Un solo parte al día aunque haya dos Jarvis prendidos (PC y Oracle): el servidor le da el turno al primero.
+            # Si el servidor no sabe dar turnos (lion-ctl viejo) o no responde, se manda igual: mejor doble que ninguno.
+            turno = await asyncio.to_thread(servidor.turno_parte)
+            if turno.get("ok") and turno.get("turno") is False:
+                n += 1
+                continue
             estado = await asyncio.to_thread(servidor.estado)
             resumen = await asyncio.to_thread(servidor.resumen)
             await notify(formatear_parte(estado, resumen))
