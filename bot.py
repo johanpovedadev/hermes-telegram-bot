@@ -75,6 +75,14 @@ def main():
 
     app = ApplicationBuilder().token(BOT_TOKEN).build()
     app.post_init = crear_post_init(allowed)
+
+    # Dos Jarvis con la misma llave (PC y Oracle): avisa una vez por hora cómo apagar el del PC.
+    from bot.core.dos_jarvis import crear_manejador
+    chat_avisos = int(os.environ.get("HERMES_CHAT_ID") or sorted(allowed)[0])
+
+    async def _avisar(texto):
+        await app.bot.send_message(chat_id=chat_avisos, text=texto)
+    app.add_error_handler(crear_manejador(_avisar))
     # La guardia va en el grupo -1: corre antes que cualquier comando, botón o mensaje.
     app.add_handler(build_guard_handler(allowed), group=GUARD_GROUP)
 

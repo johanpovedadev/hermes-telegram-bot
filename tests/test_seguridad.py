@@ -143,6 +143,9 @@ def test_la_guardia_queda_antes_que_todo(monkeypatch):
         def add_handler(self, h, group=0):
             grupos.append((group, type(h).__name__))
 
+        def add_error_handler(self, h):
+            pass
+
         def run_polling(self):
             pass
 

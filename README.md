@@ -37,6 +37,7 @@ encargar un cambio) solo salen como propuesta con botones ✅ Sí / ❌ No y ven
 
 | Herramienta | Qué hace | ¿Pide ✅? |
 |---|---|---|
+| `revisar_bot` | Reporte de un bot (Bri, heladería, Leo, escucha 313): prendido, WhatsApp, 24 h, errores | No |
 | `estado_servidor` | Bots en Oracle, WhatsApp de Evolution, RAM y disco | No |
 | `resumen_del_dia` | Chats 24 h, interés alto, frenos, estados, gasto IA | No |
 | `gasto_ia` | Gasto de IA de los bots por negocio (ayer y mes) | No |
@@ -66,6 +67,15 @@ de tareas automáticas, sin iniciar sesión (`bot/core/lion_platform.py`). Por d
 - Necesita `AI_PROVIDER`, `DEEPSEEK_API_KEY` y un `DEEPSEEK_MODEL` **que acepte herramientas**. Si el modelo no las
   acepta, Jarvis te lo dice con un mensaje claro. `HERMES_AGENTE=0` apaga el texto libre (los comandos siguen).
 - Las pruebas usan una IA simulada (`tests/test_agente.py`): nunca gastan tokens.
+
+## Jarvis en el servidor de Oracle (dic 2026)
+
+Para que te conteste con el PC apagado: doble clic en `deploy\oracle\instalar_jarvis_oracle.bat`. Sube las llaves,
+instala `develop` en el servidor, apaga el Jarvis del PC y prende el de Oracle (si algo falla, vuelve al PC). Detalle en
+[`deploy/oracle/LEEME.md`](deploy/oracle/LEEME.md).
+
+Pregúntale «¿cómo está hoy Bri?» y te manda el reporte del bot: si está prendido, su WhatsApp, chats e interés alto de
+las últimas 24 h y errores del registro (herramienta `revisar_bot`, también para la heladería, Leo y el escucha 313).
 
 ## Comandos del Bot
 
