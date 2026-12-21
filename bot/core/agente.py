@@ -105,6 +105,8 @@ class Respuesta:
     texto: str
     pendiente: Optional[Pendiente] = None
     usadas: List[str] = field(default_factory=list)
+    # Cada herramienta que se usó, con sus argumentos ya validados (para anotar el pedido en la Oficina).
+    llamadas: List[tuple] = field(default_factory=list)
 
 
 def _texto(msg: dict) -> str:
@@ -151,6 +153,7 @@ class Agente:
                     {"role": "user", "content": texto}]
         esquemas = [h.esquema() for h in self.herramientas.values()]
         usadas: List[str] = []
+        hechas: List[tuple] = []
 
         for _ in range(self.max_pasos):
             msg = self.llm(mensajes, esquemas)
@@ -158,7 +161,7 @@ class Agente:
             if not llamadas:
                 final = _texto(msg) or "🤔 No supe qué responder. ¿Me lo dices de otra forma?"
                 self._cerrar_turno(chat_id, texto, final)
-                return Respuesta(final, usadas=usadas)
+                return Respuesta(final, usadas=usadas, llamadas=hechas)
 
             mensajes.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": llamadas})
             for llamada in llamadas:
@@ -180,9 +183,10 @@ class Agente:
                         aviso = _texto(msg)
                         cuerpo = f"{aviso}\n\n{pregunta}" if aviso else pregunta
                         self._cerrar_turno(chat_id, texto, f"(Le propuse a Johan: {pregunta})")
-                        return Respuesta(cuerpo, Pendiente(h, args, pregunta, chat_id), usadas)
+                        return Respuesta(cuerpo, Pendiente(h, args, pregunta, chat_id), usadas, hechas)
                     else:
                         usadas.append(nombre)
+                        hechas.append((nombre, args))
                         try:
                             resultado = str(h.ejecutar(args))
                         except Exception as e:  # una herramienta rota nunca tumba a Jarvis
@@ -192,7 +196,7 @@ class Agente:
 
         final = "⚠️ Me enredé dando vueltas con las herramientas. ¿Me lo pides más concreto?"
         self._cerrar_turno(chat_id, texto, final)
-        return Respuesta(final, usadas=usadas)
+        return Respuesta(final, usadas=usadas, llamadas=hechas)
 
     def _cerrar_turno(self, chat_id: int, pregunta: str, respuesta: str) -> None:
         self.recordar(chat_id, "user", pregunta)

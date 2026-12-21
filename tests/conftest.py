@@ -56,3 +56,16 @@ def sample_metrics():
             "deploy": {"total": 2, "success": 1, "failed": 1}
         }
     }
+
+
+@pytest.fixture(autouse=True)
+def _oficina_apagada_en_pruebas():
+    """Ninguna prueba anota en la Oficina de agentes real, aunque el .env del PC tenga LION_OFFICE_TOKEN."""
+    from bot.core import oficina
+
+    def sin_red(*a, **k):
+        raise AssertionError("una prueba intentó llamar a la Oficina de agentes de verdad")
+
+    oficina.set_oficina(oficina.Oficina(url="http://oficina-de-prueba", token="", enviar=sin_red))
+    yield
+    oficina.set_oficina(None)

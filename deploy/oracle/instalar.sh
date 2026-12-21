@@ -40,6 +40,14 @@ ajustar_env() {
   poner "$env" HERMES_DOCUMENTS_PATH "$HOME"
   poner "$env" HERMES_DATA_DIR "$DATOS"
   if [ -f "$DATOS/lion_token_tareas.txt" ]; then poner "$env" LION_TOKEN_FILE "$DATOS/lion_token_tareas.txt"; fi
+  # Oficina de agentes (21 dic 2026): la llave la crea instalar_stack.sh en ~/lion-stack/.env (la misma de Leo).
+  # Jarvis la toma de ahí si su .env no la trae, para anotar cada pedido. Nunca se muestra.
+  local stack_env="${LION_STACK_ENV:-$HOME/lion-stack/.env}" llave
+  if ! grep -qE '^LION_OFFICE_TOKEN=.+' "$env" && [ -f "$stack_env" ]; then
+    llave="$(grep -h '^LION_OFFICE_TOKEN=' "$stack_env" | tail -1 | cut -d= -f2- | tr -d '\r"'"'"' ')"
+    if [ -n "$llave" ]; then poner "$env" LION_OFFICE_TOKEN "$llave"; log "llave de la Oficina de agentes tomada de lion-stack"; fi
+  fi
+  grep -qE '^LION_OFFICE_TOKEN=.+' "$env" || log "OJO: sin LION_OFFICE_TOKEN: Jarvis no anota los pedidos en la Oficina"
   chmod 600 "$env"
   local falta=""
   for k in HERMES_BOT_TOKEN HERMES_ALLOWED_CHAT_IDS; do
