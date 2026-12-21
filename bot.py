@@ -27,18 +27,24 @@ def crear_post_init(allowed):
         async def notify(texto):
             await app.bot.send_message(chat_id=chat_id, text=texto[:4000])
 
+        # Cartero de avisos (21 dic 2026): los avisos que Jarvis manda solo pasan por el cartero (con CARTERO_URL);
+        # si no está, salen directo como antes. Las respuestas a comandos y la cola (con botones) siguen directo.
+        from bot.core.cartero import notificador, clave_parte, hora_parte
+
         if os.environ.get("HERMES_VIGIA", "1") != "0":
-            app.create_task(bucle_vigia(Vigia(), notify))
+            app.create_task(bucle_vigia(Vigia(), notificador(notify, "vigia")))
 
         # Vigía del servidor de Oracle (dic 2026): bots en Docker, WhatsApp de Evolution, Leo, RAM y disco.
         from bot.handlers.servidor import get_servidor
         if os.environ.get("HERMES_VIGIA_SERVIDOR", "1") != "0" and get_servidor().configurado:
             from bot.core.servidor import VigiaServidor
-            app.create_task(bucle_vigia(VigiaServidor(get_servidor()), notify))
-        # Parte diario (dic 2026): un mensaje a las 7:00 con chats del día, frenos, estados y salud del servidor.
+            app.create_task(bucle_vigia(VigiaServidor(get_servidor()), notificador(notify, "vigia-servidor")))
+        # Parte diario (dic 2026): chats del día, frenos, estados y salud del servidor. Con cartero sale a las 6:05 y
+        # entra en el resumen de las 6:15; su clave por fecha hace que, si hay dos Jarvis, el segundo se bote.
         if os.environ.get("HERMES_PARTE", "1") != "0" and get_servidor().configurado:
             from bot.core.servidor import bucle_parte
-            app.create_task(bucle_parte(get_servidor(), notify))
+            app.create_task(bucle_parte(get_servidor(), notificador(notify, "parte-del-dia", "resumen", clave_parte),
+                                        hora=hora_parte()))
 
         # Cola de issues (issue #9): apagada por defecto; trabaja sola, así que se prende a propósito con HERMES_COLA=1.
         if os.environ.get("HERMES_COLA", "0") == "1":
@@ -82,7 +88,8 @@ def main():
 
     async def _avisar(texto):
         await app.bot.send_message(chat_id=chat_avisos, text=texto)
-    app.add_error_handler(crear_manejador(_avisar))
+    from bot.core.cartero import notificador as _notificador
+    app.add_error_handler(crear_manejador(_notificador(_avisar, "dos-jarvis", "urgente", lambda _t: "dos-jarvis")))
     # La guardia va en el grupo -1: corre antes que cualquier comando, botón o mensaje.
     app.add_handler(build_guard_handler(allowed), group=GUARD_GROUP)
 
