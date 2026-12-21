@@ -224,3 +224,35 @@ class TestInstalador:
         t = b.decode("ascii")
         assert t.index("pm2 stop hermes") < t.index("%REMOTO% arrancar") < t.index("pm2 delete hermes")
         assert ":volver" in t and "parar" in t
+
+
+class TestLlaveDeLaOficina:
+    SH = RAIZ / "deploy" / "oracle" / "instalar.sh"
+
+    def _ajustar(self, tmp_path, env_jarvis, env_stack=None):
+        home = tmp_path / "home"
+        (home / ".jarvis").mkdir(parents=True)
+        env = tmp_path / ".env"
+        env.write_text(env_jarvis)
+        if env_stack is not None:
+            (home / "lion-stack").mkdir()
+            (home / "lion-stack" / ".env").write_text(env_stack)
+        r = subprocess.run(["bash", str(self.SH), "ajustar-env", str(env)], capture_output=True, text=True,
+                           env={**os.environ, "HOME": str(home)})
+        return r, env.read_text()
+
+    def test_toma_la_llave_de_lion_stack_sin_mostrarla(self, tmp_path):
+        r, env = self._ajustar(tmp_path, "HERMES_BOT_TOKEN=1:x\nHERMES_ALLOWED_CHAT_IDS=5\n",
+                               "POSTGRES_PASSWORD=otra\nLION_OFFICE_TOKEN=oficina-abc123SECRETA\n")
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert "LION_OFFICE_TOKEN=oficina-abc123SECRETA" in env and "POSTGRES_PASSWORD" not in env
+        assert "SECRETA" not in r.stdout + r.stderr
+
+    def test_si_ya_la_tiene_no_la_cambia(self, tmp_path):
+        _, env = self._ajustar(tmp_path, "HERMES_BOT_TOKEN=1:x\nHERMES_ALLOWED_CHAT_IDS=5\nLION_OFFICE_TOKEN=propia\n",
+                               "LION_OFFICE_TOKEN=la-del-stack\n")
+        assert "LION_OFFICE_TOKEN=propia" in env and "la-del-stack" not in env
+
+    def test_sin_llave_avisa_y_sigue(self, tmp_path):
+        r, _ = self._ajustar(tmp_path, "HERMES_BOT_TOKEN=1:x\nHERMES_ALLOWED_CHAT_IDS=5\n")
+        assert r.returncode == 0 and "sin LION_OFFICE_TOKEN" in r.stdout

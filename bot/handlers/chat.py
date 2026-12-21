@@ -17,6 +17,7 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 
 from bot.core.agente import Agente, Pendiente
+from bot.core.oficina import get_oficina, que_pidio, resumen_pedido
 
 VENCE_S = 30 * 60  # una propuesta sin respuesta vence a la media hora (el mundo pudo cambiar)
 
@@ -63,27 +64,43 @@ def _guardar(p: Pendiente, ahora: Optional[float] = None) -> str:
     return pid
 
 
+async def _anotar(corrida, ok: bool, resumen: str):
+    """Cierra el pedido en la Oficina de agentes. Nunca frena ni tumba la respuesta a Johan."""
+    try:
+        cid = await corrida if corrida is not None else None
+        await asyncio.to_thread(get_oficina().terminar, cid, ok, resumen)
+    except Exception:
+        pass
+
+
 async def _atender(update: Update, texto: str):
     chat_id = update.effective_chat.id
     try:
         await update.message.chat.send_action("typing")
     except Exception:
         pass
+    # Oficina de agentes (21 dic 2026): Jarviz marca "empecé con un pedido" mientras la IA piensa (en paralelo).
+    oficina = get_oficina()
+    corrida = asyncio.ensure_future(asyncio.to_thread(oficina.empezar)) if oficina.activa else None
     try:
         r = await asyncio.to_thread(get_agente().responder, chat_id, texto)
     except RuntimeError as e:  # IA sin configurar, modelo sin herramientas, error del proveedor
         await update.message.reply_text(f"⚠️ {e}")
+        await _anotar(corrida, False, "Jarviz no pudo atender el pedido: la IA no respondió")
         return
     except Exception as e:
         await update.message.reply_text(f"❌ Error pensando la respuesta: {type(e).__name__}: {e}")
+        await _anotar(corrida, False, "Jarviz no pudo atender el pedido: error al pensar la respuesta")
         return
     if r.pendiente:
         pid = _guardar(r.pendiente)
         botones = InlineKeyboardMarkup([[InlineKeyboardButton("✅ Sí", callback_data=f"ag:si:{pid}"),
                                          InlineKeyboardButton("❌ No", callback_data=f"ag:no:{pid}")]])
         await update.message.reply_text(r.texto[:3900], reply_markup=botones, disable_web_page_preview=True)
-        return
-    await update.message.reply_text(r.texto[:3900], disable_web_page_preview=True)
+    else:
+        await update.message.reply_text(r.texto[:3900], disable_web_page_preview=True)
+    if oficina.activa:
+        await _anotar(corrida, True, resumen_pedido(r.llamadas, r.pendiente))
 
 
 async def mensaje(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -129,6 +146,10 @@ async def confirmar(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await q.edit_message_text(f"{p.pregunta}\n\n⏳ Haciéndolo…")
     resultado = await asyncio.to_thread(agente.ejecutar_confirmado, p)
     await q.edit_message_text(f"{p.pregunta}\n\n{resultado}"[-3900:])
+    oficina = get_oficina()
+    if oficina.activa:
+        ok = not str(resultado).lstrip().startswith(("❌", "⚠️"))
+        await _anotar(None, ok, f"Johan confirmó: {que_pidio(p.herramienta.nombre, p.args)}")
 
 
 def get_handlers():

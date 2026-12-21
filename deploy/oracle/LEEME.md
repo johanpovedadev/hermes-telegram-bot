@@ -36,6 +36,7 @@ Qué hace el `.bat`, en orden:
 | `HERMES_COLA` | `0` | La cola programa con los repos del PC; en el servidor no están |
 | `HERMES_VIGIA` | `0` | El vigía del servidor ya mira Docker y PM2 de Oracle; el de PM2 del PC sobraría |
 | `HERMES_DOCUMENTS_PATH`, `HERMES_DATA_DIR`, `LION_TOKEN_FILE` | rutas del servidor | Para que encuentre sus archivos allá |
+| `LION_OFFICE_TOKEN` | la de `~/lion-stack/.env` (si el `.env` no trae una) | Para anotar cada pedido en la Oficina de agentes |
 
 ## Dos Jarvis con la misma llave
 

@@ -77,6 +77,13 @@ instala `develop` en el servidor, apaga el Jarvis del PC y prende el de Oracle (
 Pregúntale «¿cómo está hoy Bri?» y te manda el reporte del bot: si está prendido, su WhatsApp, chats e interés alto de
 las últimas 24 h y errores del registro (herramienta `revisar_bot`, también para la heladería, Leo y el escucha 313).
 
+## Cada pedido queda en la Oficina de agentes (dic 2026)
+
+Cada vez que le pides algo, Jarvis lo anota en la Oficina de Lion Platform y la pantalla muestra a Jarviz caminando
+hacia Lion con el sobre. La frase es corta y con palabras de Jarvis («Johan pidió: reporte de Bri»): nunca copia lo que
+escribiste. Si confirmas con ✅, también queda («Johan confirmó: reiniciar bri»). Necesita `LION_OFFICE_TOKEN` (en
+Oracle el instalador la toma sola); si Lion Platform no responde, Jarvis te contesta igual (`bot/core/oficina.py`).
+
 ## Comandos del Bot
 
 | Comando | Descripción |

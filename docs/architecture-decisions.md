@@ -38,3 +38,18 @@ hoy Bri?" con un reporte validado. Hasta ese día Jarvis corría en el PC y entr
 
 **Pendiente:** la agenda del día de Bri (falta una orden en `lion-ctl.sh`), `gh` con sesión en el servidor para
 `pedir_cambio`, y que `auto_actualizar.sh` también actualice a Jarvis.
+
+## ADR-003: Jarvis anota cada pedido en la Oficina de agentes (21 dic 2026)
+
+**Origen:** Johan dijo sí (21 dic 2026) a que Jarvis anote cada pedido, para ver en la Oficina de Lion Platform a
+Jarviz llevándole el recado a Lion.
+
+**Decisión:**
+1. Misma puerta que Leo Financiero: `/api/v1/office-reports` con la llave `X-Lion-Office`, agente `jarviz`. Sin base de
+   datos ni dependencias nuevas (urllib).
+2. Cada mensaje: "empecé" en paralelo mientras la IA piensa, y "listo"/"falló" después de responder. El ✅ a una
+   propuesta se anota aparte.
+3. La frase la arma Jarvis con plantillas por herramienta y valores de listas cerradas (bot, servicio, proyecto).
+   Nunca copia el texto del pedido: puede traer datos personales y la oficina la ven más ojos.
+4. Anotar nunca frena ni tumba la respuesta: sin llave no se anota; con Lion caído se sigue sin anotar.
+5. En Oracle el instalador toma la llave de `~/lion-stack/.env` (la crea `instalar_stack.sh`) sin mostrarla.
