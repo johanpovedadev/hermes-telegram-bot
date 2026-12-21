@@ -181,7 +181,14 @@ Jarvis entra por SSH al servidor de Oracle y solo puede pedir lo que permite `sa
 | `/parte` | Parte del día a pedido: chats de 24 h por bot, frenos bot contra bot, estados publicados y salud del servidor. El automático (7:00) sale **una sola vez** aunque haya dos Jarvis prendidos (`lion-ctl.sh turno-parte`); los bots apagados a propósito salen como ⏸️, no como alarma |
 | `/desplegar` | Actualiza ya los bots del servidor (con confirmación; solo baja lo que pasó las pruebas de GitHub) |
 
-**Parte diario**: sale solo a las 7:00 (`HERMES_PARTE_HORA`, `HERMES_PARTE=0` lo apaga).
+**Parte diario**: sale solo a las 7:00 (`HERMES_PARTE_HORA`, `HERMES_PARTE=0` lo apaga). Con el cartero prendido sale
+a las 6:05 y llega dentro del resumen de las 6:15 a. m.
+
+**Cartero de avisos** (21 dic 2026): con `CARTERO_URL=http://127.0.0.1:8105` en el `.env`, los avisos que Jarvis manda
+solo (vigía de PM2 y del servidor, parte del día, "hay dos Jarvis") se le entregan al cartero de saas-bot
+(`bot-wasap/docs/CARTERO.md`): las caídas (🔴, 🔁) salen ya, "se normalizó" (✅) y el parte van al resumen, el resto es
+urgente. Si el cartero no los recibe, salen directo como antes. Las respuestas a tus comandos y la cola de desarrollo
+siguen directo. Código: `bot/core/cartero.py`.
 
 **Vigía del servidor**: cada 5 min revisa el servidor y avisa una sola vez si un bot se cae o entra en bucle, si un
 WhatsApp se desconecta de Evolution (con el `/vincular` listo) o si la RAM o el disco pasan del 90 %. También avisa ✅
