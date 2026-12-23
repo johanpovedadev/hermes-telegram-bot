@@ -67,6 +67,12 @@ de tareas automáticas, sin iniciar sesión (`bot/core/lion_platform.py`). Por d
 - Necesita `AI_PROVIDER`, `DEEPSEEK_API_KEY` y un `DEEPSEEK_MODEL` **que acepte herramientas**. Si el modelo no las
   acepta, Jarvis te lo dice con un mensaje claro. `HERMES_AGENTE=0` apaga el texto libre (los comandos siguen).
 - Las pruebas usan una IA simulada (`tests/test_agente.py`): nunca gastan tokens.
+- **Ponerle la clave de Gemini (23 dic 2026):** doble clic en `scripts\poner_clave_gemini.bat` en el PC. Te pide la
+  clave sin mostrarla, la revisa con Google listando modelos (no gasta tokens), la guarda en el `.env` con
+  `AI_PROVIDER=gemini`, `DEEPSEEK_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai` y el modelo
+  (por defecto `gemini-3.1-flash-lite`), y luego corre `deploy\oracle\instalar_jarvis_oracle.bat` para subir ese
+  `.env` a Oracle y reiniciar Jarvis. Las variables se llaman `DEEPSEEK_*` por historia: sirven para cualquier
+  proveedor compatible con OpenAI.
 
 ## Jarvis en el servidor de Oracle (dic 2026)
 
@@ -165,6 +171,7 @@ python bot.py
 - `notify.py "mensaje"`: envía un aviso a tu chat (lo usan los hooks de Claude Code).
 - `notify_permission.py`: hook `Notification` de Claude Code (avisa cuando pide un permiso).
 - `scripts/probar_deepseek.py`: prueba la IA de `/chat` con tu `DEEPSEEK_API_KEY` y `DEEPSEEK_MODEL`.
+- `scripts/poner_clave_gemini.bat` / `.py`: pone la clave de Gemini en el `.env` sin mostrarla y la sube a Oracle.
 - Reglas del ecosistema: ver `REGLAS_ECOSISTEMA.md` (PR `docs/reglas-ecosistema`).
 
 ## Servidor Oracle: las manos de Jarvis (dic 2026)
