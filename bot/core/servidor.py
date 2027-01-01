@@ -165,6 +165,10 @@ class Servidor:
     def actualizar(self) -> Tuple[bool, str]:
         return self._ctl(["actualizar"], 300)
 
+    def reels(self) -> Dict:
+        """Reels de prueba de hoy según la agenda de AgentVents (lion-ctl.sh reels, 1 ene 2027). Solo lectura."""
+        return self._json(["reels"], 60)
+
     def publicaciones(self) -> Dict:
         return self._json(["publicaciones", "lista"], 60)
 

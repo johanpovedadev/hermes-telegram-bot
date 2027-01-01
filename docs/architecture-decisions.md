@@ -53,3 +53,36 @@ Jarviz llevándole el recado a Lion.
    Nunca copia el texto del pedido: puede traer datos personales y la oficina la ven más ojos.
 4. Anotar nunca frena ni tumba la respuesta: sin llave no se anota; con Lion caído se sigue sin anotar.
 5. En Oracle el instalador toma la llave de `~/lion-stack/.env` (la crea `instalar_stack.sh`) sin mostrarla.
+
+## ADR-004: Jarvis sabe cómo funciona el negocio y lee los reels de hoy (1 ene 2027)
+
+**Origen:** Johan le preguntó a Jarvis "¿ya se publicaron los videos de prueba?" y Jarvis respondió que él (Johan) graba
+los videos, que los agentes no crean videos, que no se había publicado nada y que el WhatsApp de Bri (bri302) estaba
+desconectado. Ese mismo día la agenda de AgentVents había escogido y programado 3 reels de prueba. Johan: "Jarvis está
+un poco perdido". Regla 3: no es un parche de frases; hay que corregir lo que la IA entiende.
+
+**Causa (tres huecos, no un modelo malo):**
+1. El prompt no contaba cómo salen los reels ni que hay dos clases de agentes. La IA llenó el hueco con lo más común:
+   que la persona graba.
+2. Su única ventana a las publicaciones era la bandeja, y lo publicado se va de la bandeja. Con esa vista, "no salió
+   nada" parecía cierto.
+3. El reporte de Bri miraba la instancia `bri302` de Evolution, pero el agente de Bri contesta con su propia sesión de
+   WhatsApp (`auth/pilates_clientas`, `index.js`), no con Evolution.
+
+**Decisión:**
+1. `bot/core/conocimiento.py`: el proceso del negocio (dos clases de agentes, cómo se hacen los reels, horarios del
+   escogedor, la agenda, los ganadores y el Kaizen, qué guarda la bandeja, qué es bri302) va en el prompt del sistema.
+   Aquí va el CÓMO, que cambia poco. Si cambia un horario en AgentVents, se corrige aquí en el mismo PR.
+2. Lo que pasó HOY sale siempre de una herramienta: `reels_de_hoy` lee `lion-ctl.sh reels` (saas-bot), que lee la
+   libreta de la agenda de AgentVents. Solo lectura. Si no se puede leer, dice "no sé si salieron", nunca "no salió nada".
+3. `bandeja_publicaciones` marca cada pieza: reel de prueba que espera su hora (sale solo) o pieza que espera el ✅.
+4. `revisar_bot` toma la conexión del WhatsApp propio de cada bot del parte del día (`whatsapp_conectado`, del `/status`
+   del bot). Sin ese dato, lo dice.
+5. Regla en el prompt: antes de decir que algo no pasó, no existe o está caído, revisarlo con la herramienta.
+
+**Cómo se prueba:** IA simulada (regla 4). `tests/test_agente.py` (`TestConocimiento`, la pregunta de Johan del 1 ene
+como escenario) y `tests/test_oracle.py` (bri302 caída ya no es Bri caída).
+
+**Depende de:** el PR de saas-bot que agrega `lion-ctl.sh reels` y `whatsapp_conectado`. Sin él, Jarvis dice que no
+puede ver los reels y que no sabe si salieron.
+
