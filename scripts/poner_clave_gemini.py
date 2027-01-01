@@ -14,6 +14,7 @@ Uso (lo normal es el doble clic en scripts\\poner_clave_gemini.bat, que además 
 import getpass
 import json
 import os
+import subprocess
 import sys
 import urllib.error
 import urllib.request
@@ -57,8 +58,23 @@ def ajustar_env(texto: str, clave_api: str, modelo: str) -> str:
 
 
 def limpiar_clave(clave: str) -> str:
-    """Quita espacios, comillas y saltos que se cuelan al pegar."""
+    """Quita espacios, comillas, saltos y caracteres de control que se cuelan al pegar (por ejemplo el ^V que deja
+    Ctrl+V en la consola vieja de Windows)."""
+    clave = "".join(c for c in clave if c.isprintable())
     return clave.strip().strip('"').strip("'").strip()
+
+
+def leer_portapapeles() -> str:
+    """Lee lo copiado (Ctrl+C) sin mostrarlo. En Windows usa PowerShell Get-Clipboard; si no se puede, devuelve ''.
+    En fácil: en vez de pegar en la ventana, el script toma la clave directo de lo que copiaste."""
+    if os.name != "nt":
+        return ""
+    try:
+        r = subprocess.run(["powershell", "-NoProfile", "-Command", "Get-Clipboard"],
+                           capture_output=True, text=True, timeout=15)
+        return r.stdout if r.returncode == 0 else ""
+    except Exception:
+        return ""
 
 
 def revisar_clave(clave_api: str, modelo: str, abrir=urllib.request.urlopen) -> tuple:
@@ -84,17 +100,22 @@ def revisar_clave(clave_api: str, modelo: str, abrir=urllib.request.urlopen) -> 
 
 
 def main(argv=None, entrada=input, pedir_secreto=getpass.getpass, abrir=urllib.request.urlopen,
-         env_path=None) -> int:
+         env_path=None, portapapeles=leer_portapapeles) -> int:
     argv = sys.argv[1:] if argv is None else argv
     env_path = env_path or os.path.join(RAIZ, ".env")
     if not os.path.exists(env_path):
         print(f"❌ No encontré el .env de Jarvis en {env_path}")
         return 1
 
-    print("🔑 Pega tu clave de Gemini (de AI Studio) y presiona Enter. No se va a ver mientras la pegas.")
+    print("🔑 Copia tu clave de Gemini (de AI Studio) con Ctrl+C y aquí solo presiona Enter: la tomo de lo copiado.")
+    print("   (Si prefieres pegarla, clic derecho y Enter. No se ve mientras la pegas, es normal.)")
     clave_api = limpiar_clave(pedir_secreto("Clave: "))
     if not clave_api:
-        print("❌ No llegó ninguna clave. No cambié nada.")
+        clave_api = limpiar_clave(portapapeles())
+        if clave_api:
+            print("📋 Tomé la clave de lo que copiaste (no la muestro).")
+    if not clave_api:
+        print("❌ No llegó ninguna clave (ni pegada ni copiada). Copia la clave con Ctrl+C y vuelve a abrir el script.")
         return 1
     modelo = entrada(f"Modelo (Enter = {MODELO_POR_DEFECTO}): ").strip() or MODELO_POR_DEFECTO
 
