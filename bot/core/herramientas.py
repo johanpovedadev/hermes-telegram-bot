@@ -59,25 +59,94 @@ def texto_gasto_ia(resumen: dict) -> str:
 
 
 def texto_bandeja(d: dict) -> str:
+    """La bandeja de AgentVents. Cada pieza dice si es un reel de prueba (lo sube la agenda a su hora, sin el ✅ de
+    Johan) o una pieza suelta que espera su ✅. Así la IA no cree que "14 en la bandeja" = "14 que Johan debe subir"
+    (1 ene 2027)."""
     if not d.get("ok"):
         return f"No pude leer la bandeja: {d.get('error', '?')}"
     pend = d.get("pendientes") or []
     if not pend:
         return "La bandeja de publicaciones está vacía."
-    lineas = [f"{len(pend)} publicación(es) esperando:"]
+    de_prueba = [p for p in pend if p.get("prueba")]
+    lineas = [f"{len(pend)} pieza(s) en la bandeja ({len(de_prueba)} reels de prueba ya hechos por los agentes, que "
+              "la agenda sube sola a su hora; las demás esperan el ✅ de Johan). Lo que ya se publicó no está aquí: "
+              "para eso, reels_de_hoy."]
     for p in pend[:10]:
         archivo = p.get("archivo") or p.get("file") or "?"
         redes = ",".join(p.get("redes") or []) or "instagram,facebook,linkedin"
         texto = (p.get("texto") or p.get("caption") or "(sin texto)").replace("\n", " ")[:200]
-        lineas.append(f"- archivo={archivo} · redes={redes} · texto: {texto}")
+        tipo = "reel de prueba, espera su hora en la agenda" if p.get("prueba") else (
+            "lote del salón de pruebas" if p.get("tipo") == "lote" else "espera el ✅ de Johan")
+        lineas.append(f"- archivo={archivo} · {tipo} · redes={redes} · texto: {texto}")
+    if len(pend) > 10:
+        lineas.append(f"(y {len(pend) - 10} más)")
+    return "\n".join(lineas)
+
+
+_ESTADOS_REEL = {
+    "publicado": "✅ salió en Instagram como reel de prueba",
+    "esperando_su_hora": "⏳ sale solo a su hora",
+    "por_salir": "⏳ ya es su hora: la agenda lo sube en su próxima vuelta (pasa cada 15 min)",
+    "esperando_la_voz": "⚠️ le tocaba, pero todavía no tiene la voz de Lion; sale apenas la tenga",
+    "frenado": "⚠️ frenado, no se reintenta solo",
+}
+
+
+def _hora12(h: str) -> str:
+    try:
+        hh, mm = (int(x) for x in str(h).split(":"))
+    except ValueError:
+        return str(h)
+    sufijo = "a. m." if hh < 12 else "p. m."
+    return f"{(hh % 12) or 12}:{mm:02d} {sufijo}"
+
+
+def texto_reels(d: dict) -> str:
+    """Los reels de prueba de hoy tal como los anotó la agenda de AgentVents (lion-ctl.sh reels). Cada dato que falta
+    se dice; nunca se concluye "no salió nada" si no se pudo leer."""
+    if not d.get("ok"):
+        err = str(d.get("error", "?"))
+        if "no permitida" in err:
+            return ("No pude ver los reels de hoy: el servidor todavía no tiene la orden «reels» (falta instalar la "
+                    "versión nueva de saas-bot en Oracle). No sé si salieron o no.")
+        return f"No pude ver los reels de hoy ({err}). No sé si salieron o no."
+    lineas = [f"Reels de prueba de hoy ({d.get('dia', '?')}, {d.get('hora_bogota', '?')} hora de Bogotá), según la "
+              "agenda de AgentVents:"]
+    if d.get("agenda_en_pausa"):
+        lineas.append("⏸️ La agenda está en pausa (REELS_PROGRAMADOS_AUTO=0): hoy no sube nada sola.")
+    hoy = d.get("hoy") or []
+    if not hoy:
+        lineas.append("- La agenda no tiene reels para hoy.")
+    for r in hoy:
+        linea = f"- {_hora12(r.get('hora'))} «{r.get('video', '?')}»: {_ESTADOS_REEL.get(r.get('estado'), r.get('estado'))}"
+        if r.get("motivo"):
+            linea += f" ({r['motivo']})"
+        if r.get("fijo_por_johan"):
+            linea += ". Fijo a esa hora por pedido de Johan"
+        if r.get("porque"):
+            linea += f". Lo escogió el escogedor porque: {r['porque']}"
+        lineas.append(linea)
+    if not d.get("escogio_hoy"):
+        lineas.append(f"(El escogedor no guardó selección hoy, modo «{d.get('escogedor', '?')}»: salen los del plan.)")
+    antes = d.get("publicados_dias_anteriores") or []
+    if antes:
+        lineas.append("Salieron los días anteriores: " + ", ".join(
+            f"{a.get('dia')} {_hora12(a.get('hora'))} «{a.get('video')}»" for a in antes))
+    b = d.get("bandeja")
+    if b:
+        lineas.append(f"En la bandeja quedan {b.get('reels_de_prueba_listos', 0)} reels de prueba listos para los "
+                      f"próximos días y {b.get('otros', 0)} pieza(s) que esperan el ✅ de Johan.")
+    lineas.append("Las vistas de cada reel salen en desempeno_videos y en el informe Kaizen de las 8:45 p. m.")
     return "\n".join(lineas)
 
 
 # Bots que Jarvis sabe revisar a fondo (20 dic 2026, Johan: "¿cómo está hoy Bri?" → que lo valide y mande reporte).
 # contenedor/pm2: cómo se llama donde corre; servicio: nombre en lion-ctl.sh; whatsapp: inicio de su instancia de
-# Evolution; resumen: cómo aparece en el parte del día (Lion Platform).
+# Evolution, SOLO si ese bot contesta por Evolution; resumen: cómo aparece en el parte del día (Lion Platform).
+# 1 ene 2027: el agente de Bri contesta con su propia sesión (auth/pilates_clientas), no con la instancia bri302 de
+# Evolution. Su conexión real sale del parte del día (`whatsapp_conectado`, del /status del propio bot).
 BOTS = {
-    "bri": {"nombre": "Bri Pilates", "contenedor": "bri-bot", "servicio": "bri", "whatsapp": "bri", "resumen": "bri"},
+    "bri": {"nombre": "Bri Pilates", "contenedor": "bri-bot", "servicio": "bri", "resumen": "bri"},
     "heladeria": {"nombre": "Mundo Helados", "contenedor": "heladeria-bot", "servicio": "heladeria",
                   "whatsapp": "helad", "resumen": "helad"},
     "leo": {"nombre": "Leo Financiero", "pm2": "bot-finance-telegram", "servicio": "leo", "resumen": "leo"},
@@ -122,7 +191,7 @@ def reporte_bot(srv, clave: str) -> str:
                               + (f", {p['reinicios']} reinicios" if p.get("reinicios") else ""))
         if b.get("whatsapp"):
             w = [x for x in estado.get("whatsapp", []) if str(x.get("instancia", "")).lower().startswith(b["whatsapp"])]
-            if not w:
+            if not w and not b.get("resumen"):
                 lineas.append("- WhatsApp: no encontré su número en Evolution")
             for x in w:
                 ok = x.get("estado") == "open"
@@ -143,6 +212,15 @@ def reporte_bot(srv, clave: str) -> str:
             else:
                 alto = f", {fila['interes_alto']} con interés alto 🔥" if fila.get("interes_alto") else ""
                 lineas.append(f"- Últimas 24 h: {fila.get('chats_24h', 0)} chats{alto}")
+            if fila is not None and not fila.get("error") and not fila.get("apagado"):
+                conectado = fila.get("whatsapp_conectado")
+                if conectado is True:
+                    lineas.append("- WhatsApp propio del bot: 🟢 conectado")
+                elif conectado is False:
+                    problemas += 1
+                    lineas.append("- WhatsApp propio del bot: 🔴 DESCONECTADO (hay que volver a vincular su número)")
+                else:
+                    lineas.append("- WhatsApp propio del bot: no lo pude ver (el servidor no trajo ese dato)")
 
     ok, out = srv.logs(b["servicio"], 80)
     if not ok:
@@ -292,8 +370,16 @@ def crear_herramientas(servidor: Callable, cola: Callable, registro: Callable, m
                     lambda a: resumen_trabajos(manager())),
         Herramienta("listar_proyectos", "Proyectos que Jarvis conoce y si está habilitado para trabajar en ellos.",
                     _proyectos),
+        Herramienta("reels_de_hoy",
+                    "Qué reels de prueba tocaban hoy en la agenda de AgentVents, cuáles ya salieron en Instagram, "
+                    "cuáles faltan o se frenaron y por qué los escogió el escogedor; también lo publicado en los 3 "
+                    "días anteriores. Úsala para «¿ya se publicaron los reels?», «¿qué salió hoy?», «¿cuál sale a "
+                    "las 7?». Sin esta herramienta no digas que no salió nada.",
+                    lambda a: texto_reels(servidor().reels())),
         Herramienta("bandeja_publicaciones",
-                    "Fotos y videos listos para publicar en redes (bandeja de AgentVents), con su texto.",
+                    "Piezas que todavía NO se han publicado (bandeja de AgentVents): sobre todo reels de prueba ya "
+                    "hechos por los agentes que esperan su hora en la agenda, y piezas sueltas que esperan el ✅ de "
+                    "Johan. Lo publicado ya no está aquí.",
                     lambda a: texto_bandeja(servidor().publicaciones())),
         Herramienta("ideas_de_video",
                     "Qué videos conviene hacer: ganchos y modelos que ya funcionaron en los videos de Johan, ganchos "

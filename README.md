@@ -44,7 +44,8 @@ encargar un cambio) solo salen como propuesta con botones ✅ Sí / ❌ No y ven
 | `ver_logs` | Registro de un servicio | No |
 | `estado_pc` | PM2, puertos, CI y trabajos del PC | No |
 | `ver_cola` · `ver_trabajos` · `listar_proyectos` | Cola de issues, trabajos del agente, proyectos | No |
-| `bandeja_publicaciones` · `revisar_competencia` | Videos por publicar; competencia en YouTube | No |
+| `reels_de_hoy` | Reels de prueba de hoy según la agenda de AgentVents: cuáles salieron en Instagram, cuáles faltan o se frenaron y por qué se escogieron (`lion-ctl.sh reels`) | No |
+| `bandeja_publicaciones` · `revisar_competencia` | Piezas que aún no salen (reels de prueba que esperan su hora y piezas que esperan el ✅); competencia en YouTube | No |
 | `ideas_de_video` | Qué videos hacer: ganchos y modelos que funcionaron, ganchos validados de la competencia, qué no repetir (Lion Platform) | No |
 | `desempeno_videos` | Cómo van tus videos: vistas y nota (bueno, normal, malo) contra lo normal de su red | No |
 | `anotar_video` | Anota en el CRM a quién modelaste un video y su gancho | **Sí** |

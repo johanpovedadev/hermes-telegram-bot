@@ -179,6 +179,17 @@ class ServidorFalso:
     def publicaciones(self):
         return {"ok": True, "pendientes": [{"archivo": "video-19.mp4", "texto": "Mi historia"}]}
 
+    def reels(self):
+        return {"ok": True, "dia": "2027-01-01", "hora_bogota": "18:30", "escogedor": "aplicar", "escogio_hoy": True,
+                "agenda_en_pausa": False,
+                "hoy": [{"hora": "09:00", "video": "tiza-pausa", "estado": "publicado", "id_instagram": "1801",
+                         "porque": "abre con frase directa"},
+                        {"hora": "13:00", "video": "tiza-por-escrito", "estado": "frenado",
+                         "motivo": "Meta no contestó (publicar)"},
+                        {"hora": "19:00", "video": "lion3d-mensaje-ausencia", "estado": "esperando_su_hora"}],
+                "publicados_dias_anteriores": [{"dia": "2026-12-31", "hora": "19:00", "video": "ano-nuevo"}],
+                "bandeja": {"videos": 14, "reels_de_prueba_listos": 13, "otros": 1}}
+
     def publicar(self, archivo):
         self.publicados.append(archivo)
         return {"ok": True, "resultados": {"facebook": {"success": True}}}
@@ -250,6 +261,58 @@ class TestCaja:
 
     def test_bandeja_muestra_archivo_y_texto(self):
         assert "archivo=video-19.mp4" in caja()["bandeja_publicaciones"].ejecutar({})
+
+    def test_bandeja_distingue_reels_de_prueba_de_lo_que_espera_a_johan(self):
+        """1 ene 2027: Jarvis creyó que 14 en la bandeja eran 14 videos que Johan debía grabar y subir."""
+        out = H.texto_bandeja({"ok": True, "pendientes": [
+            {"archivo": "2027-01-02_tiza-llego.mp4", "texto": "Llegó 30", "prueba": "MANUAL"},
+            {"archivo": "foto.jpg", "texto": "promo"}]})
+        assert "1 reels de prueba ya hechos por los agentes" in out
+        assert "tiza-llego.mp4 · reel de prueba, espera su hora en la agenda" in out
+        assert "foto.jpg · espera el ✅ de Johan" in out
+        assert "reels_de_hoy" in out, "le recuerda a la IA que lo publicado no está en la bandeja"
+
+    def test_reels_de_hoy_es_lectura_y_trae_lo_que_salio(self):
+        h = caja()["reels_de_hoy"]
+        assert not h.confirmar
+        out = h.ejecutar({})
+        assert "9:00 a. m. «tiza-pausa»: ✅ salió en Instagram" in out
+        assert "Lo escogió el escogedor porque: abre con frase directa" in out
+        assert "1:00 p. m. «tiza-por-escrito»: ⚠️ frenado" in out and "Meta no contestó" in out
+        assert "7:00 p. m. «lion3d-mensaje-ausencia»: ⏳ sale solo a su hora" in out
+        assert "2026-12-31 7:00 p. m. «ano-nuevo»" in out
+        assert "13 reels de prueba listos" in out
+
+    def test_reels_de_hoy_sin_dato_no_dice_que_no_salio_nada(self):
+        viejo = H.texto_reels({"ok": False, "error": "orden no permitida"})
+        assert "todavía no tiene la orden «reels»" in viejo and "No sé si salieron" in viejo
+        caido = H.texto_reels({"ok": False, "error": "El servidor no respondió a tiempo."})
+        assert "No sé si salieron" in caido
+        pausa = H.texto_reels({"ok": True, "dia": "2027-01-01", "hora_bogota": "10:00", "agenda_en_pausa": True,
+                               "hoy": [], "escogio_hoy": False, "escogedor": "avisar"})
+        assert "en pausa" in pausa and "no tiene reels para hoy" in pausa and "salen los del plan" in pausa
+
+
+class TestConocimiento:
+    """Lo que Jarvis sabe del negocio (1 ene 2027). Le dijo a Johan que él graba los videos y que los agentes no los
+    hacen: el prompt no le contaba cómo salen los reels. Estas pruebas cuidan que esa inducción no se pierda."""
+
+    def test_el_prompt_explica_como_salen_los_reels(self):
+        p = system_prompt(dt.datetime(2027, 1, 1, 18, 30))
+        assert "animados" in p and "NO graba" in p
+        assert "Ellos SÍ hacen los videos" in p
+        assert "6:40 a. m." in p and "9 a. m., 1 p. m. y 7 p. m." in p and "sube sola" in p
+        assert "reels_de_hoy, nunca la bandeja" in p
+
+    def test_el_prompt_distingue_las_dos_clases_de_agentes(self):
+        p = system_prompt()
+        assert "bots de WhatsApp que atienden clientes" in p and "agentes de contenido y ventas" in p
+
+    def test_el_prompt_aclara_bri302(self):
+        assert "no usa la instancia bri302" in system_prompt()
+
+    def test_revisar_antes_de_decir_que_algo_no_paso(self):
+        assert "Antes de decirle a Johan que algo no pasó" in system_prompt()
 
 
 # ---------------------------------------------------------------- handler de Telegram ---------------------------
@@ -420,6 +483,19 @@ class TestEscenariosJohan:
         assert "🟢 Bot Bri Pilates" in lo_que_vio_la_ia, "la IA recibe el estado real del servidor"
         assert u.message.reply_text.await_args.args[0] == "🟢 El bot de Bri Pilates está funcionando."
         assert self.srv.reinicios == []
+
+    def test_ya_se_publicaron_los_videos_de_prueba(self):
+        """La pregunta que Johan le hizo el 1 ene 2027 y Jarvis contestó «no he publicado nada»."""
+        u, ia = self._hablar("Como van los agentes ? Ya se publicaron los videos de prueba ?",
+                             [usar("reels_de_hoy"),
+                              texto("Sí: a las 9 a. m. salió «tiza-pausa». El de la 1 p. m. se frenó y el de las 7 "
+                                    "sale a su hora.")])
+        assert "reels_de_hoy" in [h["function"]["name"] for h in ia.recibido[0]["herramientas"]]
+        assert "NO graba" in ia.recibido[0]["mensajes"][0]["content"], "la IA sabe que los videos son animados"
+        lo_que_vio_la_ia = ia.recibido[1]["mensajes"][-1]["content"]
+        assert "«tiza-pausa»: ✅ salió en Instagram" in lo_que_vio_la_ia
+        assert u.message.reply_text.await_args.args[0].startswith("Sí: a las 9 a. m.")
+        assert self.srv.publicados == [], "preguntar no publica nada"
 
     def test_cuanto_llevamos_gastado_en_ia(self):
         u, ia = self._hablar("¿cuánto llevamos gastado en IA este mes?",

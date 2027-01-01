@@ -33,7 +33,8 @@ class CtlFalso:
 
     def __init__(self, estado=None, resumen=None, logs="todo normal\nclase agendada"):
         self.estado = estado or estado_oracle()
-        self.resumen = resumen or {"ok": True, "bots": [{"bot": "Bri Pilates", "chats_24h": 6, "interes_alto": 2}]}
+        self.resumen = resumen or {"ok": True, "bots": [{"bot": "Bri Pilates", "chats_24h": 6, "interes_alto": 2,
+                                                          "whatsapp_conectado": True}]}
         self.logs = logs
         self.llamadas = []
 
@@ -99,7 +100,8 @@ class TestReporteBot:
         assert r.splitlines()[0] == "Reporte de Bri Pilates:"
         assert "✅ Todo bien" in r
         assert "🟢 prendido, 1 reinicios, RAM 180MiB / 1GiB" in r
-        assert "WhatsApp bri302 …5015: 🟢 conectado" in r
+        assert "WhatsApp propio del bot: 🟢 conectado" in r
+        assert "bri302" not in r, "el agente de Bri no contesta por la instancia bri302 de Evolution (1 ene 2027)"
         assert "6 chats, 2 con interés alto" in r
         assert "sin errores" in r
         assert "Agenda de hoy: todavía no la puedo leer" in r, "lo que no se puede ver se dice"
@@ -107,10 +109,24 @@ class TestReporteBot:
     def test_bri_con_problemas(self, tmp_path):
         est = estado_oracle(whatsapp=[{"instancia": "bri302", "estado": "close"}])
         est["contenedores"][0]["estado"] = "exited"
-        ctl = CtlFalso(estado=est, logs="ok\nError: Evolution 401\nok")
+        resumen = {"ok": True, "bots": [{"bot": "Bri Pilates", "chats_24h": 0, "whatsapp_conectado": False}]}
+        ctl = CtlFalso(estado=est, resumen=resumen, logs="ok\nError: cola de mensajes\nok")
         r = H.reporte_bot(local(ctl, tmp_path), "bri")
         assert "⚠️ 3 cosa(s) para revisar" in r
-        assert "🔴 exited" in r and "/vincular bri302" in r and "Error: Evolution 401" in r
+        assert "🔴 exited" in r and "WhatsApp propio del bot: 🔴 DESCONECTADO" in r and "Error: cola de mensajes" in r
+        assert "bri302" not in r
+
+    def test_bri302_caida_no_es_bri_caida(self, tmp_path):
+        """1 ene 2027: Jarvis le dijo a Johan que el WhatsApp de Bri estaba desconectado mirando bri302 en Evolution.
+        El agente de Bri contesta con su propia sesión: si esa está conectada, Bri está bien."""
+        est = estado_oracle(whatsapp=[{"instancia": "bri302", "estado": "close"}])
+        r = H.reporte_bot(local(CtlFalso(estado=est), tmp_path), "bri")
+        assert "✅ Todo bien" in r and "WhatsApp propio del bot: 🟢 conectado" in r
+
+    def test_servidor_viejo_sin_el_dato_de_whatsapp_lo_dice(self, tmp_path):
+        resumen = {"ok": True, "bots": [{"bot": "Bri Pilates", "chats_24h": 6}]}
+        r = H.reporte_bot(local(CtlFalso(resumen=resumen), tmp_path), "bri")
+        assert "WhatsApp propio del bot: no lo pude ver" in r and "DESCONECTADO" not in r
 
     def test_servidor_caido_no_inventa(self, tmp_path):
         s = Servidor(run=CtlFalso(), local=True, ctl=str(tmp_path / "no.sh"))

@@ -45,6 +45,7 @@ QUE = {
     "ver_cola": "cola de desarrollo",
     "ver_trabajos": "trabajos del agente",
     "listar_proyectos": "lista de proyectos",
+    "reels_de_hoy": "reels de prueba de hoy",
     "bandeja_publicaciones": "videos por publicar",
     "ideas_de_video": "ideas de video",
     "desempeno_videos": "cómo van los videos",

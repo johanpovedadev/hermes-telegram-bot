@@ -22,6 +22,8 @@ import datetime as _dt
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional
 
+from bot.core.conocimiento import FLUJO_DEL_NEGOCIO
+
 # Colombia no tiene horario de verano: UTC-5 fijo (así no depende de tzdata en Windows).
 BOGOTA = _dt.timezone(_dt.timedelta(hours=-5))
 
@@ -63,11 +65,13 @@ def system_prompt(ahora: Optional[_dt.datetime] = None) -> str:
         "hacer y cómo se sabe que quedó bien. Con su ✅ queda el issue; la cola de desarrollo lo programa, corre las "
         "pruebas, abre el PR y le escribe para que lo pruebe. Si no sabes en qué proyecto va, pregúntale.\n"
         "- Si pregunta qué videos hacer, qué gancho usar o a quién modelar, usa ideas_de_video; si pregunta cómo van "
-        "sus videos, desempeno_videos. Cuando te cuente a quién modeló un video o qué gancho usó, anótalo con "
-        "anotar_video para que el CRM aprenda qué funciona.\n"
+        "sus videos, desempeno_videos; si pregunta qué reels salieron hoy, cuáles faltan o por qué se escogieron, "
+        "reels_de_hoy. Cuando te cuente a quién modeló un video o qué gancho usó, anótalo con anotar_video para que "
+        "el CRM aprenda qué funciona.\n"
         "- Si te pide algo que ninguna herramienta hace, dilo en una línea y ofrécele encargarlo como cambio a un "
         "proyecto (herramienta pedir_cambio).\n"
-        "- Si te pregunta algo técnico, explícalo primero fácil y luego con el nombre técnico."
+        "- Si te pregunta algo técnico, explícalo primero fácil y luego con el nombre técnico.\n\n"
+        + FLUJO_DEL_NEGOCIO
     )
 
 
