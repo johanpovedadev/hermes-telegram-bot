@@ -79,11 +79,11 @@ def test_revisar_clave_modelo_que_no_existe():
     assert not ok and "gemini-2.5-flash" in msg
 
 
-def _correr(tmp_path, capsys, abrir, clave=CLAVE_FALSA, modelo="", argv=()):
+def _correr(tmp_path, capsys, abrir, clave=CLAVE_FALSA, modelo="", argv=(), copiado=""):
     env = tmp_path / ".env"
     env.write_text("HERMES_BOT_TOKEN=abc\nAI_PROVIDER=none\n", encoding="utf-8")
     codigo = pcg.main(list(argv), entrada=lambda _p: modelo, pedir_secreto=lambda _p: clave, abrir=abrir,
-                      env_path=str(env))
+                      env_path=str(env), portapapeles=lambda: copiado)
     return codigo, env.read_text(encoding="utf-8"), capsys.readouterr().out
 
 
@@ -114,3 +114,34 @@ def test_main_sin_revisar_no_llama_a_google(tmp_path, capsys):
 
     codigo, texto, _ = _correr(tmp_path, capsys, abrir, modelo="gemini-2.5-flash", argv=["--sin-revisar"])
     assert codigo == 0 and "DEEPSEEK_MODEL=gemini-2.5-flash" in texto
+
+
+def test_limpiar_clave_quita_el_ctrl_v_de_la_consola_vieja():
+    assert pcg.limpiar_clave("\x16") == ""
+    assert pcg.limpiar_clave("\x16abc\x16") == "abc"
+
+
+def test_main_toma_la_clave_del_portapapeles_si_solo_da_enter(tmp_path, capsys):
+    abrir, vistos = _abrir_ok([pcg.MODELO_POR_DEFECTO])
+    codigo, texto, salida = _correr(tmp_path, capsys, abrir, clave="", copiado=f"  {CLAVE_FALSA}\r\n")
+    assert codigo == 0
+    assert f"DEEPSEEK_API_KEY={CLAVE_FALSA}" in texto
+    assert vistos["auth"] == f"Bearer {CLAVE_FALSA}"
+    assert CLAVE_FALSA not in salida
+
+
+def test_main_el_ctrl_v_vacio_tambien_usa_el_portapapeles(tmp_path, capsys):
+    abrir, _ = _abrir_ok([pcg.MODELO_POR_DEFECTO])
+    codigo, texto, _ = _correr(tmp_path, capsys, abrir, clave="\x16", copiado=CLAVE_FALSA)
+    assert codigo == 0 and f"DEEPSEEK_API_KEY={CLAVE_FALSA}" in texto
+
+
+def test_main_sin_clave_ni_portapapeles_no_cambia_nada(tmp_path, capsys):
+    abrir, _ = _abrir_ok([pcg.MODELO_POR_DEFECTO])
+    codigo, texto, salida = _correr(tmp_path, capsys, abrir, clave="", copiado="")
+    assert codigo == 1 and "AI_PROVIDER=none" in texto and "Ctrl+C" in salida
+
+
+def test_leer_portapapeles_fuera_de_windows_no_hace_nada():
+    if os.name != "nt":
+        assert pcg.leer_portapapeles() == ""

@@ -67,8 +67,8 @@ de tareas automáticas, sin iniciar sesión (`bot/core/lion_platform.py`). Por d
 - Necesita `AI_PROVIDER`, `DEEPSEEK_API_KEY` y un `DEEPSEEK_MODEL` **que acepte herramientas**. Si el modelo no las
   acepta, Jarvis te lo dice con un mensaje claro. `HERMES_AGENTE=0` apaga el texto libre (los comandos siguen).
 - Las pruebas usan una IA simulada (`tests/test_agente.py`): nunca gastan tokens.
-- **Ponerle la clave de Gemini (23 dic 2026):** doble clic en `scripts\poner_clave_gemini.bat` en el PC. Te pide la
-  clave sin mostrarla, la revisa con Google listando modelos (no gasta tokens), la guarda en el `.env` con
+- **Ponerle la clave de Gemini (23 dic 2026):** copia la clave con Ctrl+C, doble clic en `scripts\poner_clave_gemini.bat` en el PC y
+  solo presiona Enter: la toma del portapapeles sin mostrarla (también se puede pegar con clic derecho), la revisa con Google listando modelos (no gasta tokens), la guarda en el `.env` con
   `AI_PROVIDER=gemini`, `DEEPSEEK_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai` y el modelo
   (por defecto `gemini-3.1-flash-lite`), y luego corre `deploy\oracle\instalar_jarvis_oracle.bat` para subir ese
   `.env` a Oracle y reiniciar Jarvis. Las variables se llaman `DEEPSEEK_*` por historia: sirven para cualquier
